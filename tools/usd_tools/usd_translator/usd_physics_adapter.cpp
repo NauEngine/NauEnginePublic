@@ -32,8 +32,9 @@ using namespace PXR_NS;
 
 namespace UsdTranslator
 {
-    PhysicsRigidBodyAdapter::PhysicsRigidBodyAdapter(PXR_NS::UsdPrim prim) :
-        IPrimAdapter(prim)
+    PhysicsRigidBodyAdapter::PhysicsRigidBodyAdapter(UsdPrim prim, UsdAttribute modelAttr) :
+        IPrimAdapter(prim),
+        m_modelAttr(modelAttr)
     {
     }
 
@@ -50,12 +51,36 @@ namespace UsdTranslator
             co_return;
         }
 
-        if (!m_component)
+        if (!m_modelAttr)
         {
-            m_component = m_obj->addComponent<RigidBodyComponent>([this](RigidBodyComponent& component)
+            if (!m_component)
             {
-                preInitRigidBodyComponent(component);
-                fillRigidBodyComponent(component);
+                m_component = m_obj->addComponent<RigidBodyComponent>([this](RigidBodyComponent& component)
+                {
+                    initializeRigidBodyComponent(component);
+                });
+            }
+            co_return;
+        }
+
+        SdfAssetPath model;
+        m_modelAttr.Get(&model);
+        if (m_component && model.GetAssetPath() == m_modelPath)
+        {
+            co_return;
+        }
+        if (m_component)
+        {
+            m_obj->removeComponent(m_component);
+            m_component = nullptr;
+        }
+        m_modelPath = model.GetAssetPath();
+        if (AssetPath meshPath = getMeshAsset(m_modelPath))
+        {
+            m_component = co_await m_obj->addComponentAsync<RigidBodyComponent>([this, meshPath](RigidBodyComponent& component)
+            {
+                initializeRigidBodyComponent(component);
+                component.setMeshCollision(meshPath);
             });
         }
     }
@@ -85,7 +110,7 @@ namespace UsdTranslator
         m_obj = nullptr;
     }
 
-    void PhysicsRigidBodyAdapter::preInitRigidBodyComponent(nau::physics::RigidBodyComponent& component) const
+    void PhysicsRigidBodyAdapter::initializeRigidBodyComponent(nau::physics::RigidBodyComponent& component) const
     {
         using namespace nau::physics;
 
@@ -126,26 +151,29 @@ namespace UsdTranslator
         pxBody.GetPhysicsCollisionChannelAttr().Get(&channel);
         component.setCollisionChannel(static_cast<CollisionChannel>(channel));
 
+        fillRigidBodyComponent(component);
     }
 
-    nau::AssetPath PhysicsRigidBodyAdapter::getMeshAsset(const PXR_NS::SdfAssetPath& sdfPath)
+    AssetPath PhysicsRigidBodyAdapter::getMeshAsset(const std::string& modelPath)
     {
-        static const std::string_view scheme = "uid";
-
-        std::string assetPath = sdfPath.GetAssetPath();
-        if (assetPath.empty())
+        if (modelPath.empty())
         {
             return {};
         }
 
-        if (assetPath.starts_with(scheme))
+        Uid uid;
+        if (modelPath.starts_with("uid:"))
         {
-            const auto uuid = assetPath.substr(scheme.size() + 1);
-            return nau::AssetPath(scheme.data(), uuid.c_str(), "mesh/0");
+            if (!parse(std::string_view(modelPath).substr(4), uid))
+            {
+                return {};
+            }
         }
-
-        const auto uuid = nau::getServiceProvider().get<nau::IAssetDB>().getUidFromNausdPath(assetPath.c_str());
-        return nau::AssetPath(scheme.data(), toString(uuid).c_str(), "mesh/0");
+        else
+        {
+            uid = getServiceProvider().get<IAssetDB>().getUidFromNausdPath(modelPath.c_str());
+        }
+        return uid ? AssetPath("uid", toString(uid).c_str(), "mesh/0") : AssetPath{};
     }
 
     nau::physics::IPhysicsMaterial::Ptr PhysicsRigidBodyAdapter::createMaterial(const PXR_NS::UsdPrim& prim)
