@@ -18,15 +18,19 @@ namespace nau::physics::jolt
 
     async::Task<IAssetView::Ptr> JoltAssetFactory::createAssetView(nau::Ptr<> accessor, const rtti::TypeInfo& viewType)
     {
+        auto* meshAccessor = accessor ? accessor->as<IMeshAssetAccessor*>() : nullptr;
+        if (!meshAccessor)
+        {
+            NAU_LOG_ERROR("Collision model does not contain mesh geometry");
+            co_return nullptr;
+        }
         if (viewType == rtti::getTypeInfo<physics::ConvexHullAssetView>())
         {
-            auto& meshAccessor = accessor->as<IMeshAssetAccessor&>();
-            co_return rtti::createInstance<JoltConvexHullAssetView>(meshAccessor);
+            co_return rtti::createInstance<JoltConvexHullAssetView>(*meshAccessor);
         }
         else if (viewType == rtti::getTypeInfo<physics::TriMeshAssetView>())
         {
-            auto& meshAccessor = accessor->as<IMeshAssetAccessor&>();
-            co_return rtti::createInstance<JoltTriMeshAssetView>(meshAccessor);
+            co_return rtti::createInstance<JoltTriMeshAssetView>(*meshAccessor);
         }
         else
         {
