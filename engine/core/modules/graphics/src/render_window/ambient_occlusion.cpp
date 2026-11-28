@@ -87,9 +87,8 @@ namespace nau::render
         m_linearWrap = d3d::create_sampler(sampler);
         sampler.address_mode_u = sampler.address_mode_v = sampler.address_mode_w = d3d::AddressMode::Clamp;
         m_linearClamp = d3d::create_sampler(sampler);
-        for (const auto id : {AmbientOcclusionAlgorithm::ssao, AmbientOcclusionAlgorithm::hbao, AmbientOcclusionAlgorithm::xegtao})
+        for (const AmbientOcclusionAlgorithm id : {AmbientOcclusionAlgorithm::ssao, AmbientOcclusionAlgorithm::hbao, AmbientOcclusionAlgorithm::xegtao})
         {
-            auto algorithm = ao::createAlgorithm(id);
             if (id == AmbientOcclusionAlgorithm::hbao && readSetting<eastl::string>("render/ssao/hbaoMaterial", {}).empty())
             {
                 continue;
@@ -98,6 +97,7 @@ namespace nau::render
             {
                 continue;
             }
+            eastl::unique_ptr<ao::Algorithm> algorithm = ao::createAlgorithm(id);
             const Result<> loaded = co_await algorithm->loadAssets().doTry();
             if (!loaded)
             {
@@ -108,7 +108,7 @@ namespace nau::render
                 NAU_LOG_WARNING("{} unavailable: {}", algorithm->label(), loaded.getError()->getMessage());
                 continue;
             }
-            if (auto* material = algorithm->material())
+            if (MaterialAssetView* material = algorithm->material())
             {
                 material->setSampler("default", "aoLinearClamp", m_linearClamp, 0);
                 material->setSampler("default", "aoLinearWrap", m_linearWrap, 1);
