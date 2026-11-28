@@ -1632,8 +1632,9 @@ namespace nau
 
     void MaterialAssetView::setSampler(eastl::string_view pipelineName, eastl::string_view samplerName, d3d::SamplerHandle sampler, uint32_t slot)
     {
-        NAU_ASSERT(m_pipelines.contains(pipelineName));
-        SamplerCache& binding = m_pipelines.at(pipelineName.data()).samplerOverrides[samplerName.data()];
+        const eastl::string pipelineKey(pipelineName);
+        NAU_ASSERT(m_pipelines.contains(pipelineKey));
+        SamplerCache& binding = m_pipelines.at(pipelineKey).samplerOverrides[eastl::string(samplerName)];
         binding.handle = sampler;
         binding.slot = slot;
         binding.stages.insert(STAGE_PS);
