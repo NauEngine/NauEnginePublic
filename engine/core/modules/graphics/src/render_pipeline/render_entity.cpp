@@ -70,24 +70,35 @@ void nau::RenderEntity::renderZPrepass(const math::Matrix4& viewProj, MaterialAs
     if (skinned)
     {
         shader_globals::setVariable("BonesTransforms", cbStructsData.at("BonesTransforms").dataPtr);
-        shader_globals::setVariable("BonesNormalTransforms", cbStructsData.at("BonesNormalTransforms").dataPtr);
-
-        prepareZPrepass(writeNormals ? "skinnedNormals" : "skinned", viewProj, zPrepassMat);
-        d3d::setvsrc(0, positionBuffer, sizeof(math::float3));
-        d3d::setvsrc(2, boneWeightsBuffer, sizeof(math::float4));
-        d3d::setvsrc(3, boneIndicesBuffer, sizeof(math::IVector4));
+        if (writeNormals)
+        {
+            shader_globals::setVariable("BonesNormalTransforms", cbStructsData.at("BonesNormalTransforms").dataPtr);
+            prepareZPrepass("skinnedNormals", viewProj, zPrepassMat);
+            d3d::setvsrc(1, normalsBuffer, sizeof(math::float3));
+        }
+        else
+        {
+            prepareZPrepass("skinned", viewProj, zPrepassMat);
+        }
+        const unsigned weightsSlot = writeNormals ? 2 : 1;
+        d3d::setvsrc(weightsSlot, boneWeightsBuffer, sizeof(math::float4));
+        d3d::setvsrc(weightsSlot + 1, boneIndicesBuffer, sizeof(math::IVector4));
     }
     else
     {
         const eastl::string_view pipeline = prepareStaticZPrepass(viewProj, zPrepassMat, writeNormals);
-        d3d::setvsrc(0, positionBuffer, sizeof(math::float3));
-        if (pipeline == "masked" || pipeline == "maskedNormals")
+        const bool masked = pipeline == "masked" || pipeline == "maskedNormals";
+        if (writeNormals || masked)
+        {
+            d3d::setvsrc(1, normalsBuffer, sizeof(math::float3));
+        }
+        if (masked)
         {
             d3d::setvsrc(2, texcoordsBuffer, sizeof(math::float2));
         }
     }
 
-    d3d::setvsrc(1, normalsBuffer, sizeof(math::float3));
+    d3d::setvsrc(0, positionBuffer, sizeof(math::float3));
     d3d::setind(indexBuffer);
     d3d::drawind(PRIM_TRILIST, startIndex, (endIndex - startIndex) / 3, 0);
 }
@@ -98,8 +109,12 @@ void nau::RenderEntity::renderZPrepassInstanced(const math::Matrix4& viewProj, M
     const eastl::string_view pipeline = prepareStaticZPrepass(viewProj, zPrepassMat, writeNormals);
 
     d3d::setvsrc(0, positionBuffer, sizeof(math::float3));
-    d3d::setvsrc(1, normalsBuffer, sizeof(math::float3));
-    if (pipeline == "masked" || pipeline == "maskedNormals")
+    const bool masked = pipeline == "masked" || pipeline == "maskedNormals";
+    if (writeNormals || masked)
+    {
+        d3d::setvsrc(1, normalsBuffer, sizeof(math::float3));
+    }
+    if (masked)
     {
         d3d::setvsrc(2, texcoordsBuffer, sizeof(math::float2));
     }
