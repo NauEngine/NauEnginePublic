@@ -17,8 +17,28 @@ namespace nau::sample
         NAU_OBJECT(WindowMaker, scene::Component, scene::IComponentUpdate)
         NAU_DECLARE_DYNAMIC_OBJECT
 
+        ~WindowMaker() override;
+
     private:
         void updateComponent(float dt) override;
+
+        void drawWindowsSection(class SettingsPanel& panel);
+        void drawLightSection(class SettingsPanel& panel);
+        void applyDirectionalLight();
+
+        // Directional light settings (Settings window); applied every frame, whether the section is open or not.
+        struct DirectionalLightSettings
+        {
+            float intensity = 1.0f;
+            float direction[3] = {0.5f, -0.5f, 0.0f};
+            float powWeight = 0.985f;
+            int32_t cascadesCount = 4;
+            int32_t csmSize = 256;
+            bool hasShadows = false;
+            float envIntensity = 1.0f;
+            float color[3] = {1.0f, 1.0f, 1.0f};
+        } m_light;
+        bool m_sectionsRegistered = false;
 
         async::Task<nau::render::IRenderWindow::WeakRef> m_task;
         async::Task<eastl::vector<scene::IWorld::WeakRef>> m_sceneLoaderTask;

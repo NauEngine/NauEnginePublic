@@ -383,6 +383,21 @@ ImDrawData* imgui_get_copied_data()
     return copiedDrawData;
 }
 
+void imgui_get_dof_focus(float& distance, float& range)
+{
+    nau::render::getDofFocus(distance, range);
+}
+
+void imgui_set_dof_focus(float distance, float range)
+{
+    nau::render::setDofFocus(distance, range);
+}
+
+void imgui_set_dof_window_enabled(bool enabled)
+{
+    nau::render::setDofWindowEnabled(enabled);
+}
+
 //nau::DataBlock *imgui_get_blk() { return imgui_blk.get(); }
 
 void imgui_save_blk()

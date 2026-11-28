@@ -4,6 +4,8 @@
 
 #include "./ui_stress.h"
 
+#include "./settings_panel.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -18,6 +20,44 @@ namespace nau::sample
         constexpr int MAX_WINDOWS = 128;
         constexpr int MAX_LAYERS = 64;
         constexpr int PLOT_POINTS = 64;
+    }
+
+    UiStress::~UiStress()
+    {
+        SettingsPanel::removeSections(this);
+    }
+
+    void UiStress::onComponentActivated()
+    {
+        SettingsPanel::addSection(this, "UI stress", 30, [this](SettingsPanel& panel)
+        {
+            drawSection(panel);
+        });
+    }
+
+    void UiStress::onComponentDeactivated()
+    {
+        SettingsPanel::removeSections(this);
+    }
+
+    void UiStress::drawSection(SettingsPanel& panel)
+    {
+        if (panel.item("Windows", "ui stress imgui load windows"))
+        {
+            ImGui::SliderInt("Windows", &m_windows, 0, MAX_WINDOWS);
+        }
+        if (panel.item("Full-screen layers", "ui stress pixels transparent rectangles"))
+        {
+            ImGui::SliderInt("Full-screen layers", &m_layers, 0, MAX_LAYERS);
+        }
+        if (panel.item("Lines per window", "ui stress text"))
+        {
+            ImGui::SliderInt("Lines per window", &m_linesPerWindow, 1, 100);
+        }
+        if (panel.item("UI layer key", "F7 F6 ui layer blur"))
+        {
+            ImGui::TextDisabled("F7 - UI layer on/off, F6 - UI layer blur");
+        }
     }
 
     void UiStress::updateComponent(float dt)
@@ -39,16 +79,6 @@ namespace nau::sample
         m_time += dt;
 
         const ImVec2 display = ImGui::GetIO().DisplaySize;
-
-        // Control window, top right (MGPU is bottom left, the other sample windows top left).
-        ImGui::SetNextWindowPos(ImVec2(std::max(10.0f, display.x - 330.0f), 10.0f), ImGuiCond_Once);
-        ImGui::SetNextWindowSize(ImVec2(320.0f, 130.0f), ImGuiCond_Once);
-        ImGui::Begin("UI stress");
-        ImGui::SliderInt("Windows", &m_windows, 0, MAX_WINDOWS);
-        ImGui::SliderInt("Full-screen layers", &m_layers, 0, MAX_LAYERS);
-        ImGui::SliderInt("Lines per window", &m_linesPerWindow, 1, 100);
-        ImGui::Text("F7 - UI layer on/off");
-        ImGui::End();
 
         // Pixel load: every layer covers the whole screen with alpha 0.05, so each one is a full-screen blend.
         ImDrawList* background = ImGui::GetBackgroundDrawList();

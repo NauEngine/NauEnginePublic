@@ -228,8 +228,17 @@ namespace nau::animation
         }
     }  // namespace
 
+    bool AnimationManagerImguiController::s_hosted = false;
+
+    eastl::vector<AnimationManagerImguiController*>& AnimationManagerImguiController::controllers()
+    {
+        static eastl::vector<AnimationManagerImguiController*> all;
+        return all;
+    }
+
     AnimationManagerImguiController::AnimationManagerImguiController(AnimationManager& owner)
     {
+        controllers().push_back(this);
         if (const auto* scene = owner.getParentObject().getScene())
         {
             m_name = eastl::string{ scene->getName() };
@@ -241,12 +250,51 @@ namespace nau::animation
         }
     }
 
+    AnimationManagerImguiController::~AnimationManagerImguiController()
+    {
+        auto& all = controllers();
+        all.erase(eastl::remove(all.begin(), all.end(), this), all.end());
+    }
+
+    void AnimationManagerImguiController::setHosted(bool hosted)
+    {
+        s_hosted = hosted;
+    }
+
+    void AnimationManagerImguiController::drawHosted()
+    {
+        for (AnimationManagerImguiController* controller : controllers())
+        {
+            if (controller->m_components != nullptr)
+            {
+                controller->drawContents(*controller->m_components);
+            }
+        }
+    }
+
     void AnimationManagerImguiController::drawGui(const eastl::vector<scene::ObjectWeakRef<AnimationComponent>>& animComponents)
     {
+        // With a host window (the Settings window of sceneBase) the host draws the controls of every scene in one section
+        // (drawHosted); otherwise one "Animation system" window holds them, one header per scene.
+        m_components = &animComponents;
+        if (s_hosted)
+        {
+            return;
+        }
+
         if (ImGui::Begin("Animation system"))
         {
             ImGui::SetWindowPos({ 200, 100 }, ImGuiCond_Once);
             ImGui::SetWindowSize(ImVec2(400, 200), ImGuiCond_Once);
+            drawContents(animComponents);
+        }
+        ImGui::End();
+    }
+
+    void AnimationManagerImguiController::drawContents(const eastl::vector<scene::ObjectWeakRef<AnimationComponent>>& animComponents)
+    {
+        {
+            ImGui::PushID(this);
 
             if (ImGui::CollapsingHeader(fmt::format("Scene [{}]", m_name).c_str()))
             {
@@ -362,7 +410,7 @@ namespace nau::animation
                 }
             }
 
-            ImGui::End();
+            ImGui::PopID();
         }
     }
 

@@ -8,19 +8,25 @@
 namespace nau::sample
 {
     // UI load for the UI layer measurements (ui_layer in graphics/src/render_window/render_graph.cpp).
-    // The "UI stress" window sets how much UI is drawn every frame:
+    // The "UI stress" section of the Settings window (settings_panel.h) sets how much UI is drawn every frame:
     //   windows  - ImGui windows with text and a plot (vertices, draw calls);
     //   layers   - semi-transparent full-screen rectangles under the windows (pixels: the GPU cost of the UI).
     // NAU_UI_STRESS=<windows>,<layers> sets the values at start, e.g. NAU_UI_STRESS=32,8, so runs are repeatable.
     class UiStress final : public scene::Component,
-                           public scene::IComponentUpdate
+                           public scene::IComponentUpdate,
+                           public scene::IComponentEvents
     {
     public:
-        NAU_OBJECT(UiStress, scene::Component, scene::IComponentUpdate)
+        NAU_OBJECT(UiStress, scene::Component, scene::IComponentUpdate, scene::IComponentEvents)
         NAU_DECLARE_DYNAMIC_OBJECT
+
+        ~UiStress() override;
 
     private:
         void updateComponent(float dt) override;
+        void onComponentActivated() override;
+        void onComponentDeactivated() override;
+        void drawSection(class SettingsPanel& panel);
 
         bool m_initialized = false;
         int m_windows = 0;

@@ -137,6 +137,21 @@ void GeneratePlasma(uint3 id : SV_DispatchThreadID)
         return g_enabled.load();
     }
 
+    namespace
+    {
+        std::atomic<bool> g_uiLayerEnabled{false};
+    }
+
+    void setUiLayerEnabled(const bool enabled)
+    {
+        g_uiLayerEnabled.store(enabled);
+    }
+
+    bool isUiLayerEnabled()
+    {
+        return g_uiLayerEnabled.load();
+    }
+
     void publishStatus(const Status& status)
     {
         std::lock_guard lock(g_statusMutex);

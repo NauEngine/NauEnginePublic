@@ -42,6 +42,12 @@ void imgui_render_copied_data();
 // (imgui_copy_render_data). The render thread may use it until the next imgui_copy_render_data(); nullptr before the
 // first one. Used by the Mgpu UI layer, where GPU1 draws this snapshot instead (mgpu/bridge/mgpu_ui_layer.h).
 NAU_GRAPHICS_EXPORT ImDrawData* imgui_get_copied_data();
+
+// DOF focus settings (the two sliders of the "DOF" window). A host UI that wants them inside its own window switches
+// the engine's window off with imgui_set_dof_window_enabled(false) and draws the sliders itself.
+NAU_GRAPHICS_EXPORT void imgui_get_dof_focus(float& distance, float& range);
+NAU_GRAPHICS_EXPORT void imgui_set_dof_focus(float distance, float range);
+NAU_GRAPHICS_EXPORT void imgui_set_dof_window_enabled(bool enabled);
 //nau::DataBlock *imgui_get_blk();
 void imgui_save_blk();
 void imgui_window_set_visible(const char *group, const char *name, const bool visible);

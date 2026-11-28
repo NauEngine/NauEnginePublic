@@ -18,10 +18,20 @@ namespace nau::animation
     {
     public:
         AnimationManagerImguiController(AnimationManager& owner);
+        ~AnimationManagerImguiController();
 
         void drawGui(const eastl::vector<scene::ObjectWeakRef<AnimationComponent>>& animComponents);
 
+        /// See AnimationManager::setImguiHosted / drawHostedImgui.
+        static void setHosted(bool hosted);
+        static void drawHosted();
+
     private:
+        void drawContents(const eastl::vector<scene::ObjectWeakRef<AnimationComponent>>& animComponents);
+        static eastl::vector<AnimationManagerImguiController*>& controllers();
+        static bool s_hosted;
+
+        const eastl::vector<scene::ObjectWeakRef<AnimationComponent>>* m_components = nullptr; // the manager's cache
         int m_selectedAnimComponentIndex = -1;
         int m_selectedTrackIndex = -1;
         int m_selectedSkeletonComponentIndex = -1;

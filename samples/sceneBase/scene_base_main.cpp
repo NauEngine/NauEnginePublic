@@ -10,6 +10,7 @@
 #include "./sample_components/mgpu_toggle.h"
 #include "./sample_components/ui_stress.h"
 #include "./sample_components/scene_reloader.h"
+#include "./sample_components/settings_panel.h"
 #include "./sample_components/window_maker.h"
 #include "./scene_loaders.h"
 #include "nau/animation/animation_manager.h"
@@ -282,6 +283,8 @@ namespace nau::sample
             cameraObject->setName("Camera.Main");
             cameraObject->addComponent<CameraControl>().setCamControlKind(CameraControlKind);
 
+            // One "Settings" window with a section per component below (search, collapsing list).
+            scene_00->getRoot().addComponent<SettingsPanel>();
             scene_00->getRoot().addComponent<SceneReloader>();
             scene_00->getRoot().addComponent<AssetReloader>();
             scene_00->getRoot().addComponent<MgpuToggle>();

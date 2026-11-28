@@ -9,6 +9,7 @@
 #include <cstdlib>
 
 #include "nau/input.h"
+#include "nau/samples/settings_sections.h"
 #include "nau/scene/camera/camera_manager.h"
 #include "nau/scene/components/camera_component.h"
 #include "nau/scene/scene.h"
@@ -19,6 +20,7 @@ namespace nau::sample
 
     CameraControl::~CameraControl()
     {
+        SettingsSections::remove(this);
         NAU_LOG("~CameraControl");
     }
 
@@ -66,36 +68,51 @@ namespace nau::sample
     {
         using namespace nau::input;
 
-        ImGui::Begin("Component Window");
-        ImGui::SetWindowSize(ImVec2(200, 100), ImGuiCond_Once);
-
-        ImGui::Text("Component name: %s", reinterpret_cast<const char*>(m_name.c_str()));
-
-        ImGui::End();
+        if (!m_sectionsRegistered)
+        {
+            m_sectionsRegistered = true;
+            registerSections();
+        }
+        // Without a Settings window (other samples) the settings are drawn in windows of their own, as before.
+        const bool ownWindows = !SettingsSections::hosted();
+        if (ownWindows)
+        {
+            ImGui::Begin("Component Window");
+            ImGui::SetWindowSize(ImVec2(200, 100), ImGuiCond_Once);
+            drawCameraSection(nullptr);
+            ImGui::End();
+        }
 
         const float setpOffset = m_stepFactor * dt;
 
-        if (isKeyboardButtonHold(0, input::Key::W))
+        // The camera ignores the keyboard while M is held (M+S / M+U are mGPU shortcuts of MgpuToggle) and while an
+        // ImGui text field is being edited (the search of the Settings window), and ignores the mouse while ImGui has it
+        // (over a window, or a drag that started in one).
+        const ImGuiIO& imguiIo = ImGui::GetIO();
+        const bool mChord = isKeyboardButtonHold(0, input::Key::M) || isKeyboardButtonPressed(0, input::Key::M);
+        const bool keysFree = !mChord && !imguiIo.WantTextInput;
+
+        if (keysFree && isKeyboardButtonHold(0, input::Key::W))
         {
             doStep({0, 0, -setpOffset});
         }
-        else if (isKeyboardButtonHold(0, input::Key::S))
+        else if (keysFree && isKeyboardButtonHold(0, input::Key::S))
         {
             doStep({0, 0, setpOffset});
         }
-        else if (isKeyboardButtonHold(0, input::Key::A))
+        else if (keysFree && isKeyboardButtonHold(0, input::Key::A))
         {
             doStep({-setpOffset, 0, 0});
         }
-        else if (isKeyboardButtonHold(0, input::Key::D))
+        else if (keysFree && isKeyboardButtonHold(0, input::Key::D))
         {
             doStep({setpOffset, 0, 0});
         }
-        else if (isKeyboardButtonHold(0, input::Key::Q))
+        else if (keysFree && isKeyboardButtonHold(0, input::Key::Q))
         {
             doStep({0, setpOffset, 0});
         }
-        else if (isKeyboardButtonHold(0, input::Key::E))
+        else if (keysFree && isKeyboardButtonHold(0, input::Key::E))
         {
             doStep({0, -setpOffset, 0});
         }
@@ -104,13 +121,13 @@ namespace nau::sample
             NAU_LOG("Quit the application...");
             getApplication().stop();
         }
-        else if (isKeyboardButtonPressed(0, input::Key::K))
+        else if (keysFree && isKeyboardButtonPressed(0, input::Key::K))
         {
             const auto newControlKind = (m_cameraKind == CamControlKind::UseSceneObject ? CamControlKind::UseCameraManager : CamControlKind::UseSceneObject);
             setCamControlKind(newControlKind);
         }
 
-        if (isMouseButtonHold(0, MouseKey::Button0))
+        if (!imguiIo.WantCaptureMouse && isMouseButtonHold(0, MouseKey::Button0))
         {
             if (const float xr = getMouseAxisDelta(0, MouseKey::AxisX); xr != 0.f)
             {
@@ -132,33 +149,12 @@ namespace nau::sample
 
         if (m_omnilightComponent)
         {
-            ImGui::Begin("TestOmnilight");
-
-            static float intensity = 4;
-            ImGui::SliderFloat("Intencity", &intensity, 0, 10);
-            m_omnilightComponent->setIntensity(intensity);
-
-            static float radius = 7.5;
-            ImGui::SliderFloat("Radius", &radius, 0, 10);
-            m_omnilightComponent->setRadius(radius);
-
-            static float attenuation = 50;
-            ImGui::SliderFloat("Attenuation", &attenuation, 0, 180);
-            m_omnilightComponent->setAttenuation(attenuation * std::numbers::pi_v<float> / 180.f);
-
-            static float shift[3] = {.0f, -0.f, 0.f};
-            ImGui::SliderFloat3("Shift", shift, -3, 3);
-            m_omnilightComponent->setShift(math::Vector3(shift[0], shift[1], shift[2]));
-
-            static bool drawDebug = true;
-            ImGui::Checkbox("DrawDebug:", &drawDebug);
-            m_omnilightComponent->setDebugDraw(drawDebug);
-
-            static float color[3] = {1, 1, 0};
-            ImGui::ColorPicker3("LightColor", color);
-            m_omnilightComponent->setColor({color[0], color[1], color[2]});
-
-            ImGui::End();
+            if (ownWindows)
+            {
+                ImGui::Begin("TestOmnilight");
+                drawOmnilightSection(nullptr);
+                ImGui::End();
+            }
         }
 
         if (!m_spotlightComponent)
@@ -175,47 +171,93 @@ namespace nau::sample
 
         if (m_spotlightComponent)
         {
-            ImGui::Begin("TestSpotlight");
-
-            static float intensity = 1;
-            ImGui::SliderFloat("Intencity", &intensity, 0, 10);
-            m_spotlightComponent->setIntensity(intensity);
-
-            static float radius = 1;
-            ImGui::SliderFloat("Radius", &radius, 0, 10);
-            m_spotlightComponent->setRadius(radius);
-
-            static float attenuation = 1;
-            ImGui::SliderFloat("Attenuation", &attenuation, 0, 180);
-            m_spotlightComponent->setAttenuation(attenuation * std::numbers::pi_v<float> / 180.f);
-
-            static float angle = 30;
-            ImGui::SliderFloat("Angle", &angle, 0, 180);
-            m_spotlightComponent->setAngle(angle * std::numbers::pi_v<float> / 180.f);
-
-            static float direction[3] = {0.f, 0.f, -1.0f};
-            ImGui::SliderFloat3("Direction", direction, -1, 1);
-            auto vDirection = math::Vector3(direction[0], direction[1], direction[2]);
-            if (!vDirection.similar(math::Vector3(0, 0, 0)))
+            if (ownWindows)
             {
-                m_spotlightComponent->setDirection(Vectormath::SSE::normalize(vDirection));
+                ImGui::Begin("TestSpotlight");
+                drawSpotlightSection(nullptr);
+                ImGui::End();
             }
-
-            static float shift[3] = {.0f, -0.f, 0.f};
-            ImGui::SliderFloat3("Shift", shift, -3, 3);
-            m_spotlightComponent->setShift(math::Vector3(shift[0], shift[1], shift[2]));
-
-            static bool drawDebug = true;
-            ImGui::Checkbox("DrawDebug:", &drawDebug);
-            m_spotlightComponent->setDebugDraw(drawDebug);
-
-            static float color[3] = {0, 1, 0};
-            ImGui::ColorPicker3("LightColor", color);
-            m_spotlightComponent->setColor({color[0], color[1], color[2]});
-
-            ImGui::End();
+            applyLights();
         }
 
+    }
+
+    void CameraControl::registerSections()
+    {
+        SettingsSections::add(this, "Camera", 50, [this](ISettingsItems& items) { drawCameraSection(&items); });
+        SettingsSections::add(this, "Omnilight", 60, [this](ISettingsItems& items) { drawOmnilightSection(&items); });
+        SettingsSections::add(this, "Spotlight", 70, [this](ISettingsItems& items) { drawSpotlightSection(&items); });
+    }
+
+    void CameraControl::drawCameraSection(ISettingsItems* items)
+    {
+        if (items == nullptr || items->item("Component name", "camera control"))
+        {
+            ImGui::Text("Component name: %s", reinterpret_cast<const char*>(m_name.c_str()));
+        }
+        if (items == nullptr || items->item("Camera keys", "wasd qe mouse k keys"))
+        {
+            ImGui::TextDisabled("W/A/S/D/Q/E - move, mouse drag - rotate, K - camera kind");
+        }
+    }
+
+    void CameraControl::drawOmnilightSection(ISettingsItems* items)
+    {
+        auto show = [items](const char* label, const char* keywords = "omnilight light")
+        {
+            return items == nullptr || items->item(label, keywords);
+        };
+        if (show("Omnilight intensity")) ImGui::SliderFloat("Intencity", &m_omni.intensity, 0, 10);
+        if (show("Omnilight radius")) ImGui::SliderFloat("Radius", &m_omni.radius, 0, 10);
+        if (show("Omnilight attenuation")) ImGui::SliderFloat("Attenuation", &m_omni.attenuation, 0, 180);
+        if (show("Omnilight shift")) ImGui::SliderFloat3("Shift", m_omni.shift, -3, 3);
+        if (show("Omnilight debug draw")) ImGui::Checkbox("DrawDebug:", &m_omni.drawDebug);
+        if (show("Omnilight color")) ImGui::ColorPicker3("LightColor", m_omni.color);
+    }
+
+    void CameraControl::drawSpotlightSection(ISettingsItems* items)
+    {
+        auto show = [items](const char* label, const char* keywords = "spotlight light")
+        {
+            return items == nullptr || items->item(label, keywords);
+        };
+        if (show("Spotlight intensity")) ImGui::SliderFloat("Intencity", &m_spot.intensity, 0, 10);
+        if (show("Spotlight radius")) ImGui::SliderFloat("Radius", &m_spot.radius, 0, 10);
+        if (show("Spotlight attenuation")) ImGui::SliderFloat("Attenuation", &m_spot.attenuation, 0, 180);
+        if (show("Spotlight angle")) ImGui::SliderFloat("Angle", &m_spot.angle, 0, 180);
+        if (show("Spotlight direction")) ImGui::SliderFloat3("Direction", m_spot.direction, -1, 1);
+        if (show("Spotlight shift")) ImGui::SliderFloat3("Shift", m_spot.shift, -3, 3);
+        if (show("Spotlight debug draw")) ImGui::Checkbox("DrawDebug:", &m_spot.drawDebug);
+        if (show("Spotlight color")) ImGui::ColorPicker3("LightColor", m_spot.color);
+    }
+
+    void CameraControl::applyLights()
+    {
+        constexpr float toRadians = std::numbers::pi_v<float> / 180.f;
+        if (m_omnilightComponent)
+        {
+            m_omnilightComponent->setIntensity(m_omni.intensity);
+            m_omnilightComponent->setRadius(m_omni.radius);
+            m_omnilightComponent->setAttenuation(m_omni.attenuation * toRadians);
+            m_omnilightComponent->setShift(math::Vector3(m_omni.shift[0], m_omni.shift[1], m_omni.shift[2]));
+            m_omnilightComponent->setDebugDraw(m_omni.drawDebug);
+            m_omnilightComponent->setColor({m_omni.color[0], m_omni.color[1], m_omni.color[2]});
+        }
+        if (m_spotlightComponent)
+        {
+            m_spotlightComponent->setIntensity(m_spot.intensity);
+            m_spotlightComponent->setRadius(m_spot.radius);
+            m_spotlightComponent->setAttenuation(m_spot.attenuation * toRadians);
+            m_spotlightComponent->setAngle(m_spot.angle * toRadians);
+            const auto direction = math::Vector3(m_spot.direction[0], m_spot.direction[1], m_spot.direction[2]);
+            if (!direction.similar(math::Vector3(0, 0, 0)))
+            {
+                m_spotlightComponent->setDirection(Vectormath::SSE::normalize(direction));
+            }
+            m_spotlightComponent->setShift(math::Vector3(m_spot.shift[0], m_spot.shift[1], m_spot.shift[2]));
+            m_spotlightComponent->setDebugDraw(m_spot.drawDebug);
+            m_spotlightComponent->setColor({m_spot.color[0], m_spot.color[1], m_spot.color[2]});
+        }
     }
 
     void CameraControl::onComponentCreated()

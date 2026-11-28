@@ -34,6 +34,7 @@ namespace
     // UI and render execute on different threads. Only scalar settings cross here.
     std::atomic<float> dofFocusDistance{25.0f};
     std::atomic<float> dofFocusRange{6.0f};
+    std::atomic<bool> dofWindowEnabled{true}; // false: a host UI draws the DOF sliders itself (imgui_set_dof_window_enabled)
 
     void clearDofComputeBindings()
     {
@@ -60,8 +61,30 @@ namespace
 namespace nau::render
 {
 
+    void getDofFocus(float& distance, float& range)
+    {
+        distance = dofFocusDistance.load();
+        range = dofFocusRange.load();
+    }
+
+    void setDofFocus(float distance, float range)
+    {
+        dofFocusDistance.store(distance);
+        dofFocusRange.store(range);
+    }
+
+    void setDofWindowEnabled(bool enabled)
+    {
+        dofWindowEnabled.store(enabled);
+    }
+
     void drawDofControls()
     {
+        if (!dofWindowEnabled.load())
+        {
+            return;
+        }
+
         float focusDistance = dofFocusDistance.load();
         float focusRange = dofFocusRange.load();
         ImGui::SetNextWindowSize(ImVec2(330.0f, 110.0f), ImGuiCond_FirstUseEver);
@@ -919,6 +942,14 @@ namespace nau::render
         }
 #endif
 
+#if defined(NAU_ENABLE_MGPU)
+        // M+U of the sample (bridge::setUiLayerEnabled) switches the UI layer of GPU1 at run time.
+        if (m_swapchain == DEFAULT_SWAPID)
+        {
+            m_mgpuUiLayer.requested = nau::mgpu::bridge::isUiLayerEnabled();
+        }
+#endif
+
         m_uiLayerActive = m_uiLayerRequested && m_uiCompositeRenderer != nullptr;
 
         if (m_swapchain == DEFAULT_SWAPID)
@@ -944,6 +975,7 @@ namespace nau::render
         // NAU_UI_GPU1=1: GPU1 draws a UI layer as well (stage A: a test rectangle), composited before Nau's ui_layer.
         const char* gpu1Variable = std::getenv("NAU_UI_GPU1");
         m_mgpuUiLayer.requested = gpu1Variable != nullptr && gpu1Variable[0] == '1' && gpu1Variable[1] == '\0';
+        nau::mgpu::bridge::setUiLayerEnabled(m_mgpuUiLayer.requested);
         // NAU_UI_GPU1_SYNC=1: GPU0 waits for the layer of each frame (debugging); asynchronous otherwise.
         const char* syncVariable = std::getenv("NAU_UI_GPU1_SYNC");
         m_mgpuUiLayer.synchronous = syncVariable != nullptr && syncVariable[0] == '1' && syncVariable[1] == '\0';

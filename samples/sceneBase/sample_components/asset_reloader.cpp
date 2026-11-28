@@ -4,6 +4,8 @@
 
 #include "./asset_reloader.h"
 
+#include "./settings_panel.h"
+
 #include "nau/app/global_properties.h"
 #include "nau/assets/asset_manager.h"
 #include "nau/service/service_provider.h"
@@ -12,31 +14,43 @@ namespace nau::sample
 {
     NAU_IMPLEMENT_DYNAMIC_OBJECT(AssetReloader)
 
-    void AssetReloader::updateComponent(float dt)
+    AssetReloader::~AssetReloader()
+    {
+        SettingsPanel::removeSections(this);
+    }
+
+    void AssetReloader::drawSection(SettingsPanel& panel)
     {
         using namespace nau::scene;
 
-        ImGui::Begin("Demo");
-        ImGui::SetWindowSize(ImVec2(150, 160), ImGuiCond_Once);
-
         if (m_assetPaths.empty())
         {
+            if (panel.item("No assets", "asset load unload reload"))
+            {
+                ImGui::TextDisabled("No assets to re-load (sample/assetsToReload is empty)");
+            }
             return;
         }
 
-        ImGui::Text("Asset re-load:");
-
-        if (ImGui::BeginCombo("Asset:", m_assetPaths[m_currentSelection].c_str()))
+        if (panel.item("Asset", "asset load unload reload combo"))
         {
-            for (size_t i = 0; i < m_assetPaths.size(); ++i)
+            if (ImGui::BeginCombo("Asset", m_assetPaths[m_currentSelection].c_str()))
             {
-                if (ImGui::Selectable(m_assetPaths[i].c_str(), m_currentSelection == i))
+                for (size_t i = 0; i < m_assetPaths.size(); ++i)
                 {
-                    m_currentSelection = i;
+                    if (ImGui::Selectable(m_assetPaths[i].c_str(), m_currentSelection == i))
+                    {
+                        m_currentSelection = i;
+                    }
                 }
-            }
 
-            ImGui::EndCombo();
+                ImGui::EndCombo();
+            }
+        }
+
+        if (!panel.item("Load or unload", "asset load unload reload button"))
+        {
+            return;
         }
 
         const auto& assetPath = m_assetPaths[m_currentSelection];
@@ -63,12 +77,20 @@ namespace nau::sample
         {
             ImGui::Text("Asset is not ready");
         }
+    }
 
-        ImGui::End();
+    void AssetReloader::onComponentDeactivated()
+    {
+        SettingsPanel::removeSections(this);
     }
 
     void AssetReloader::onComponentActivated()
     {
+        SettingsPanel::addSection(this, "Assets", 50, [this](SettingsPanel& panel)
+        {
+            drawSection(panel);
+        });
+
         GlobalProperties& globalProps = getServiceProvider().get<GlobalProperties>();
         auto paths = globalProps.getValue<eastl::vector<eastl::string>>("sample/assetsToReload");
         if (paths.has_value())

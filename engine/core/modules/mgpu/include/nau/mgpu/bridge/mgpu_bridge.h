@@ -72,6 +72,11 @@ namespace nau::mgpu::bridge
     void setEnabled(bool enabled);
     bool isEnabled();
 
+    /// Manual switch of the UI layer drawn by GPU1 (mgpu_ui_layer.h). The render graph reads it every frame;
+    /// it starts from NAU_UI_GPU1. Independent of setEnabled() (shadows).
+    void setUiLayerEnabled(bool enabled);
+    bool isUiLayerEnabled();
+
     /// linked and enabled are filled in by getStatus() itself.
     void publishStatus(const Status& status);
     Status getStatus();
@@ -119,6 +124,8 @@ namespace nau::mgpu::bridge
 
     inline void setEnabled(bool) {}
     inline bool isEnabled() { return false; }
+    inline void setUiLayerEnabled(bool) {}
+    inline bool isUiLayerEnabled() { return false; }
     inline void publishStatus(const Status&) {}
     inline Status getStatus() { return {}; }
 

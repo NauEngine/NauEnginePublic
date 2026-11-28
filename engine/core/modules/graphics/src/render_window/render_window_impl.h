@@ -139,7 +139,6 @@ namespace nau::render
         bool m_uiLayerToggleWasDown = false;
         bool m_uiBlurEnabled = false;
         bool m_uiBlurKeyWasDown = false;
-
 #if defined(NAU_ENABLE_MGPU)
         // Mgpu path: the second GPU draws Nau's shadow cascades (the MGPU-ShadowMap scheme of Multi-GPU-Render-DX12).
         // The CSM node hands the casters of every cascade to the second GPU without waiting and copies the newest
