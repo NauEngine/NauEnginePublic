@@ -310,7 +310,7 @@ namespace nau
                 break;
             }
 
-            // Scene updates keep references to nodes across asset loads. Finish them before advancing the frame.
+            // Asset loads can suspend while the update holds references to scene nodes.
             const Result<> updateResult = co_await scene->update().doTry();
             if (!updateResult)
             {

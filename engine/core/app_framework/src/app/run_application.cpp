@@ -67,7 +67,7 @@ namespace nau
 #endif
         getServiceProvider().addService(createPlatformWindowService());
 
-        auto& mainLoop = getServiceProvider().get<MainLoopService>();
+        MainLoopService& mainLoop = getServiceProvider().get<MainLoopService>();
         getServiceProvider().addService(eastl::make_unique<DelegateLoop>(*this, mainLoop));
 
         return initializeServices();
