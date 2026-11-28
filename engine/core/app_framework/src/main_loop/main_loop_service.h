@@ -18,6 +18,9 @@ namespace nau
         NAU_RTTI_CLASS(nau::MainLoopService, IServiceInitialization, IServiceShutdown)
 
     public:
+        void setApplicationStartupTask(async::Task<> task);
+        bool isApplicationStartupComplete() const;
+
         void doGameStep(float dt);
 
         async::Task<> shutdownMainLoop();
@@ -38,6 +41,7 @@ namespace nau
         eastl::vector<IGameSceneUpdate*> m_sceneUpdate;
         eastl::vector<eastl::unique_ptr<ConcurrentExecutionContainer> > m_concurrentContainers;
 
+        async::Task<> m_applicationStartupTask;
         scene::ISceneManagerInternal* m_sceneManager = nullptr;
     };
 
