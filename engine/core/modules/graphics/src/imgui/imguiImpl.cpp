@@ -385,8 +385,7 @@ void imgui_copy_render_data()
 }
 
 
-// Not under imgui_mutex: uses only copiedDrawData (swapped in syncSceneState while the render thread waits),
-// and DagImGuiRenderer::render() may block on the main thread executor.
+// Rendering the snapshot can wait for the main-thread executor.
 void imgui_render_copied_data()
 {
     if(copiedDrawData)
