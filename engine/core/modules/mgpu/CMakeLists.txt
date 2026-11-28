@@ -69,19 +69,6 @@ target_compile_definitions(${TargetName} PRIVATE NOMINMAX UNICODE _UNICODE)
 # Tells nau/mgpu/bridge/mgpu_bridge.h to declare the real bridge instead of the inline stubs.
 target_compile_definitions(${TargetName} PUBLIC NAU_ENABLE_MGPU=1)
 
-# Replacement for Build/SampleResources.targets in A: the shaders of the Mgpu core (MipMapCS.hlsl for
-# GTexture::GenerateMipMaps, Quad.hlsl) and the PIX runtime are copied next to the executable after build.
-set(MGPU_SHARED_SHADERS_DIR ${CMAKE_CURRENT_SOURCE_DIR}/shaders/Common CACHE PATH "MGPU shared shaders")
-
-function(mgpu_copy_runtime_resources Target)
-  if(EXISTS ${MGPU_SHARED_SHADERS_DIR})
-    add_custom_command(TARGET ${Target} POST_BUILD
-      COMMAND ${CMAKE_COMMAND} -E copy_directory ${MGPU_SHARED_SHADERS_DIR} $<TARGET_FILE_DIR:${Target}>/Shaders)
-  endif()
-  add_custom_command(TARGET ${Target} POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:WinPixEventRuntime> $<TARGET_FILE_DIR:${Target}>)
-endfunction()
-
 target_include_directories(${TargetName} PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:$<INSTALL_PREFIX>/include/core/modules/mgpu/include>
@@ -99,9 +86,3 @@ install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/include
 )
 
 nau_install(${TargetName} core)
-
-# Bridge transfer check without Nau (needs two GPUs). Only for the static runtime: Mgpu has no DLL exports.
-if(NOT BUILD_SHARED_LIBS)
-  add_subdirectory(samples/BridgeTransferTest)
-  add_subdirectory(samples/MailboxTest)
-endif()
