@@ -116,14 +116,12 @@ void nau::RenderView::renderZPrepass(const nau::math::Matrix4& vp, nau::Material
     }
 
     NAU_ASSERT(zPrepassMat);
-    zPrepassMat->setRoBuffer("default", "instanceBuffer", m_instanceData);
-    zPrepassMat->setRoBuffer("skinned", "instanceBuffer", m_instanceData);
-    zPrepassMat->setRoBuffer("normals", "instanceBuffer", m_instanceData);
-    zPrepassMat->setRoBuffer("skinnedNormals", "instanceBuffer", m_instanceData);
-    if (zPrepassMat->hasPipeline("masked"))
+    zPrepassMat->setRoBuffer(writeNormals ? "normals" : "default", "instanceBuffer", m_instanceData);
+    zPrepassMat->setRoBuffer(writeNormals ? "skinnedNormals" : "skinned", "instanceBuffer", m_instanceData);
+    const char* maskedPipeline = writeNormals ? "maskedNormals" : "masked";
+    if (zPrepassMat->hasPipeline(maskedPipeline))
     {
-        zPrepassMat->setRoBuffer("masked", "instanceBuffer", m_instanceData);
-        zPrepassMat->setRoBuffer("maskedNormals", "instanceBuffer", m_instanceData);
+        zPrepassMat->setRoBuffer(maskedPipeline, "instanceBuffer", m_instanceData);
     }
 
     for (auto& list : m_lists)

@@ -62,8 +62,8 @@
         ]
       },
       "shaders": [
-        "file:/res/shaders/cache/shader_cache.nsbc+[texturedInstanced.vs.zprepassinstancedvsmain]",
-        "file:/res/shaders/cache/shader_cache.nsbc+[texturedInstanced.ps.zprepassnormalspsmain]"
+        "file:/res/shaders/cache/shader_cache.nsbc+[z_prepass_normals.vs.zprepassinstancedvsmain]",
+        "file:/res/shaders/cache/shader_cache.nsbc+[z_prepass_normals.ps.zprepassnormalspsmain]"
       ],
       "cullMode": "CounterClockwise",
       "depthMode": "Default",
@@ -79,8 +79,8 @@
         ]
       },
       "shaders": [
-        "file:/res/shaders/cache/shader_cache.nsbc+[texturedInstanced.vs.zprepassskinnedvsmain]",
-        "file:/res/shaders/cache/shader_cache.nsbc+[texturedInstanced.ps.zprepassnormalspsmain]"
+        "file:/res/shaders/cache/shader_cache.nsbc+[z_prepass_normals.vs.zprepassskinnedvsmain]",
+        "file:/res/shaders/cache/shader_cache.nsbc+[z_prepass_normals.ps.zprepassnormalspsmain]"
       ],
       "cullMode": "CounterClockwise",
       "depthMode": "Default",
