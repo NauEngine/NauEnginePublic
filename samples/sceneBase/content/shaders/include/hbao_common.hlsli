@@ -1,6 +1,5 @@
 // Copyright 2026 N-GINN LLC. All rights reserved.
 // Horizon search adapted from Bogdanov M.K., Shaders/Common/HBAO.hlsl, d17e45bc.
-// Shared by the primary pixel path and the secondary compute path.
 #ifndef NAU_HBAO_COMMON
 #define NAU_HBAO_COMMON
 
@@ -28,10 +27,14 @@ bool hbaoReadPosition(float2 uv, out float3 position)
 {
     position = 0.0;
     float depth = hbaoReadDepth(uv);
-    float4 p = mul(aoInverseProjection, float4(uv * float2(2.0, -2.0) + float2(-1.0, 1.0), depth, 1.0));
-    if (abs(p.w) <= HBAO_EPSILON) return false;
+    float4 projectedPosition = mul(aoInverseProjection, float4(uv * float2(2.0, -2.0) + float2(-1.0, 1.0), depth, 1.0));
+    if (abs(projectedPosition.w) <= HBAO_EPSILON)
+    {
+        return false;
+    }
+
     // Reflect Nau's view Z so the original positive-Z tangent formula applies.
-    position = p.xyz / p.w * float3(1.0, 1.0, -1.0);
+    position = projectedPosition.xyz / projectedPosition.w * float3(1.0, 1.0, -1.0);
     return all(isfinite(position)) && position.z > HBAO_EPSILON;
 }
 
@@ -43,9 +46,17 @@ float3 hbaoPositionDifference(float2 uv, float2 offset, float3 center)
     float3 negative = center - before;
     float3 positive = after - center;
     if (hasBefore && hasAfter)
+    {
         return dot(positive, positive) < dot(negative, negative) ? positive : negative;
-    if (hasAfter) return positive;
-    if (hasBefore) return negative;
+    }
+    if (hasAfter)
+    {
+        return positive;
+    }
+    if (hasBefore)
+    {
+        return negative;
+    }
     return 0.0;
 }
 
@@ -77,7 +88,11 @@ float hbaoHorizon(float2 uv, float3 center, float3 dx, float3 dy,
     {
         uv += deltaUv;
         float3 samplePosition;
-        if (!hbaoReadPosition(uv, samplePosition)) continue;
+        if (!hbaoReadPosition(uv, samplePosition))
+        {
+            continue;
+        }
+
         float3 delta = samplePosition - center;
         float distanceSquared = dot(delta, delta);
         float sampleTangent = hbaoTangent(delta);
@@ -96,19 +111,32 @@ float computeHbao(uint2 outputPixel)
 {
     float radius = aoParameters.x;
     if (radius <= 0.0 || !isfinite(radius) ||
-        any(aoSizes.xy <= 0.0) || any(aoSizes.zw <= 0.0)) return 1.0;
-    float radiusSquared = radius * radius;
-    if (!isfinite(radiusSquared) || radiusSquared <= HBAO_EPSILON * HBAO_EPSILON) return 1.0;
+        any(aoSizes.xy <= 0.0) || any(aoSizes.zw <= 0.0))
+    {
+        return 1.0;
+    }
 
-    // Both the PS and CS pass the integer pixel index used by the reference.
+    float radiusSquared = radius * radius;
+    if (!isfinite(radiusSquared) || radiusSquared <= HBAO_EPSILON * HBAO_EPSILON)
+    {
+        return 1.0;
+    }
+
     float2 inverseSize = rcp(aoSizes.xy);
     float2 outputUv = float2(outputPixel) * inverseSize;
     float3 center;
-    if (!hbaoReadPosition(outputUv, center) || center.z > HBAO_DISCARD_DISTANCE) return 1.0;
+    if (!hbaoReadPosition(outputUv, center) || center.z > HBAO_DISCARD_DISTANCE)
+    {
+        return 1.0;
+    }
 
     // ClipInfo in the reference stores cot(verticalFov / 2) for both axes.
     float radiusPixels = (0.5 * abs(aoProjection[1][1]) * radius / center.z) * aoSizes.x;
-    if (!isfinite(radiusPixels) || radiusPixels <= 1.0) return 1.0;
+    if (!isfinite(radiusPixels) || radiusPixels <= 1.0)
+    {
+        return 1.0;
+    }
+
     float3 dx = hbaoPositionDifference(outputUv, float2(inverseSize.x, 0.0), center);
     float3 dy = hbaoPositionDifference(outputUv, float2(0.0, inverseSize.y), center) * (aoSizes.y / aoSizes.x);
 
