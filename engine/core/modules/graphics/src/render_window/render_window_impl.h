@@ -254,6 +254,7 @@ namespace nau::render
             uint32_t textureWidth = 0;
             uint32_t textureHeight = 0;
             bool textureHasLayer = false; // `texture` holds a layer of GPU1 (false right after it is recreated)
+            bool textureBlurred = false; // blur state of the last layer copied from GPU1
             bool hasLayer = false; // this frame: ui_composite blends `texture`
             // This frame the layer holds Nau's ImGui frame drawn by GPU1, so the debug_gui node draws nothing on GPU0.
             bool drawsImGui = false;

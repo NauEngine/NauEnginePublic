@@ -653,6 +653,7 @@ namespace nau::render
             UiFrameHash hash;
             hash.add(frame.width);
             hash.add(frame.height);
+            hash.add(frame.blur);
             if (drawData == nullptr)
             {
                 hash.add(frame.fillColor);
@@ -807,6 +808,7 @@ namespace nau::render
         frame.fillRect[2] = rectWidth;
         frame.fillRect[3] = rectHeight;
         frame.userToken = state.frame;
+        frame.blur = m_uiBlurEnabled;
         frame.waitForResult = state.synchronous;
 
         // The newest layer that has arrived goes into Nau's texture. A layer drawn for another window size is
@@ -846,6 +848,7 @@ namespace nau::render
                     d3d::driver_command(DRV3D_COMMAND_REGISTER_FRAME_COMPLETION_EVENT, &state.releaseEvents[ready.slot], nullptr, nullptr);
                     state.releasePending[ready.slot] = true;
                     state.textureHasLayer = true;
+                    state.textureBlurred = ready.blurred;
                     // Age: Nau frames between the frame the layer was drawn for and the frame that shows it.
                     state.lastAge = static_cast<uint32_t>(state.frame - ready.userToken);
                     state.ageSumSinceReport += state.lastAge;
@@ -911,6 +914,16 @@ namespace nau::render
         nau::gpu_profiler::GpuProfiler::instance().setPlacement(
             "ui_layer", state.drawsImGui ? nau::gpu_profiler::Placement::Gpu1
                                          : (m_uiLayerActive ? nau::gpu_profiler::Placement::Gpu0 : nau::gpu_profiler::Placement::Off));
+
+        if (state.drawsImGui)
+        {
+            // The displayed layer can predate an F6 toggle while GPU1 renders the next one.
+            const auto placement = state.textureBlurred ? nau::gpu_profiler::Placement::Gpu1
+                                                        : nau::gpu_profiler::Placement::Off;
+            auto& profiler = nau::gpu_profiler::GpuProfiler::instance();
+            profiler.setPlacement("ui_blur", placement);
+            profiler.setPlacement("imgui_blur", placement);
+        }
 
         const ui_layer::RendererStats& stats = state.renderer.stats();
         if (stats.failed != state.reportedFailures)

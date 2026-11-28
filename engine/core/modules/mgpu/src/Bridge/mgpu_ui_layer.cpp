@@ -25,6 +25,8 @@
 #include "nau/mgpu/Common/GCrossAdapterResource.h"
 
 #include "bridge_common.h"
+#include "nau/gpu_profiler/d3d12_timestamp_source.h"
+#include "ui_blur_shader.h"
 
 namespace nau::mgpu::ui_layer
 {
@@ -71,6 +73,7 @@ namespace nau::mgpu::ui_layer
             uint64_t transferFenceValue = 0; // copy queue of GPU0
             uint64_t sequence = 0;
             uint64_t userToken = 0;
+            bool blurred = false;
             Clock::time_point submitted;
             Clock::time_point drawn;
             float latencyMs = 0;
@@ -95,6 +98,13 @@ namespace nau::mgpu::ui_layer
         gfx::GDescriptor layerRtv;
         uint32_t layerWidth = 0;
         uint32_t layerHeight = 0;
+
+        std::shared_ptr<gfx::GResource> blurredLayer;
+        gfx::GDescriptor blurredLayerRtv;
+        gfx::GDescriptor layerSrv;
+        ComPtr<ID3D12RootSignature> blurSignature;
+        ComPtr<ID3D12PipelineState> blurPipeline;
+        gpu_profiler::D3D12TimestampSource blurTimestamps;
 
         std::array<Slot, kSlotCount> slots;
         uint64_t nextSequence = 0;
@@ -139,6 +149,10 @@ namespace nau::mgpu::ui_layer
                     ownCopy0->GetD3D12CommandQueue()->SetName(L"MgpuUiLayer Copy Queue (GPU0)");
                 }
 
+                gpu_profiler::GpuProfiler::instance().setGpuName(gpu_profiler::SecondaryGpu, secondaryName.c_str());
+                blurTimestamps.init(secondaryDevice->GetDXDevice().Get(), GraphicsQueue1()->GetD3D12CommandQueue().Get(),
+                                    gpu_profiler::SecondaryGpu, "gfx1.ui");
+
                 stats = {};
                 ready = true;
                 error.clear();
@@ -171,6 +185,7 @@ namespace nau::mgpu::ui_layer
                 GraphicsQueue1()->Flush();
             }
 
+            blurredLayer.reset();
             const D3D12_RESOURCE_DESC desc = CD3DX12_RESOURCE_DESC::Tex2D(kLayerFormat, width, height, 1, 1, 1, 0,
                                                                           D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET);
             D3D12_CLEAR_VALUE clear = {};
@@ -188,6 +203,84 @@ namespace nau::mgpu::ui_layer
 
             layerWidth = width;
             layerHeight = height;
+        }
+
+        void EnsureBlurResources()
+        {
+            auto device = secondaryDevice->GetDXDevice();
+            if (!blurPipeline)
+            {
+                CD3DX12_DESCRIPTOR_RANGE range(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 0);
+                CD3DX12_ROOT_PARAMETER parameter;
+                parameter.InitAsDescriptorTable(1, &range, D3D12_SHADER_VISIBILITY_PIXEL);
+                const CD3DX12_ROOT_SIGNATURE_DESC signature(1, &parameter);
+                ComPtr<ID3DBlob> serialized;
+                ThrowIfFailed(D3D12SerializeRootSignature(&signature, D3D_ROOT_SIGNATURE_VERSION_1,
+                                                          serialized.GetAddressOf(), nullptr));
+                ThrowIfFailed(device->CreateRootSignature(0, serialized->GetBufferPointer(), serialized->GetBufferSize(),
+                                                           IID_PPV_ARGS(blurSignature.ReleaseAndGetAddressOf())));
+
+                bridge::detail::SourceShader vs(kUiBlurShader, gfx::VertexShader, "VSMain", "vs_5_1");
+                bridge::detail::SourceShader ps(kUiBlurShader, gfx::PixelShader, "PSMain", "ps_5_1");
+                vs.LoadAndCompile();
+                ps.LoadAndCompile();
+
+                D3D12_GRAPHICS_PIPELINE_STATE_DESC desc = {};
+                desc.pRootSignature = blurSignature.Get();
+                desc.VS = vs.GetShaderResource();
+                desc.PS = ps.GetShaderResource();
+                desc.BlendState = CD3DX12_BLEND_DESC(D3D12_DEFAULT);
+                desc.SampleMask = UINT_MAX;
+                desc.RasterizerState = CD3DX12_RASTERIZER_DESC(D3D12_DEFAULT);
+                desc.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
+                desc.DepthStencilState = CD3DX12_DEPTH_STENCIL_DESC(D3D12_DEFAULT);
+                desc.DepthStencilState.DepthEnable = FALSE;
+                desc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+                desc.NumRenderTargets = 1;
+                desc.RTVFormats[0] = kLayerViewFormat;
+                desc.SampleDesc.Count = 1;
+                ThrowIfFailed(device->CreateGraphicsPipelineState(&desc, IID_PPV_ARGS(blurPipeline.ReleaseAndGetAddressOf())));
+            }
+
+            if (!blurredLayer)
+            {
+                if (layerSrv.IsNull())
+                {
+                    layerSrv = secondaryDevice->AllocateDescriptors(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, 1);
+                }
+                if (blurredLayerRtv.IsNull())
+                {
+                    blurredLayerRtv = secondaryDevice->AllocateDescriptors(D3D12_DESCRIPTOR_HEAP_TYPE_RTV, 1);
+                }
+                const auto desc = CD3DX12_RESOURCE_DESC::Tex2D(kLayerFormat, layerWidth, layerHeight, 1, 1, 1, 0,
+                                                               D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET);
+                D3D12_CLEAR_VALUE clear = {};
+                clear.Format = kLayerViewFormat;
+                blurredLayer = std::make_shared<gfx::GResource>(secondaryDevice, desc, L"MgpuUiLayer Blurred Layer", &clear);
+                device->CreateShaderResourceView(layer->GetD3D12Resource().Get(), nullptr, layerSrv.GetCPUHandle());
+                device->CreateRenderTargetView(blurredLayer->GetD3D12Resource().Get(), nullptr, blurredLayerRtv.GetCPUHandle());
+            }
+        }
+
+        void DrawBlur(const std::shared_ptr<gfx::GCommandList>& cmdList)
+        {
+            NAU_GPU_TIMER_SRC(blurTimestamps.id(), "ui_blur_gpu1");
+            cmdList->TransitionBarrier(*layer, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+            cmdList->TransitionBarrier(*blurredLayer, D3D12_RESOURCE_STATE_RENDER_TARGET);
+            cmdList->FlushResourceBarriers();
+            cmdList->SetRenderTargets(1, &blurredLayerRtv, 0, nullptr, 0);
+            cmdList->SetDescriptorsHeap(&layerSrv);
+
+            auto* raw = cmdList->GetGraphicsCommandList().Get();
+            raw->SetGraphicsRootSignature(blurSignature.Get());
+            raw->SetPipelineState(blurPipeline.Get());
+            raw->SetGraphicsRootDescriptorTable(0, layerSrv.GetGPUHandle());
+            const CD3DX12_VIEWPORT viewport(0.0f, 0.0f, static_cast<float>(layerWidth), static_cast<float>(layerHeight));
+            const CD3DX12_RECT scissor(0, 0, static_cast<LONG>(layerWidth), static_cast<LONG>(layerHeight));
+            raw->RSSetViewports(1, &viewport);
+            raw->RSSetScissorRects(1, &scissor);
+            raw->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+            raw->DrawInstanced(3, 1, 0, 0);
         }
 
         void EnsureSlot(Slot& slot, const uint32_t width, const uint32_t height)
@@ -353,6 +446,10 @@ namespace nau::mgpu::ui_layer
             {
                 EnsureLayer(frame.width, frame.height);
                 EnsureSlot(*slot, frame.width, frame.height);
+                if (frame.blur)
+                {
+                    EnsureBlurResources();
+                }
 
                 auto queue = GraphicsQueue1();
                 auto cmdList = queue->GetCommandList();
@@ -383,16 +480,30 @@ namespace nau::mgpu::ui_layer
                     }
                 }
 
-                // Layer -> shared heap, then both back to COMMON (as the shadow atlas).
-                cmdList->CopyResource(slot->shared->GetSharedResource(), *layer);
+                if (frame.blur)
+                {
+                    blurTimestamps.setCommandList(cmdList->GetGraphicsCommandList().Get());
+                    DrawBlur(cmdList);
+                    blurTimestamps.resolve();
+                    blurTimestamps.setCommandList(nullptr);
+                }
+
+                // Transfer the output of the blur pass when requested, using the same cross-adapter resource.
+                gfx::GResource& output = frame.blur ? *blurredLayer : *layer;
+                cmdList->CopyResource(slot->shared->GetSharedResource(), output);
+                cmdList->TransitionBarrier(output, D3D12_RESOURCE_STATE_COMMON);
                 cmdList->TransitionBarrier(slot->shared->GetSharedResource(), D3D12_RESOURCE_STATE_COMMON);
-                cmdList->TransitionBarrier(*layer, D3D12_RESOURCE_STATE_COMMON);
                 cmdList->FlushResourceBarriers();
 
                 slot->fenceValue = queue->ExecuteCommandList(cmdList);
+                if (frame.blur)
+                {
+                    blurTimestamps.submitted();
+                }
                 slot->state = SlotState::Rendering;
                 slot->sequence = ++nextSequence;
                 slot->userToken = frame.userToken;
+                slot->blurred = frame.blur;
                 slot->submitted = Clock::now();
                 ++stats.submitted;
 
@@ -419,6 +530,7 @@ namespace nau::mgpu::ui_layer
                 error = "unknown exception during submit (see the D3D12 debug output)";
             }
 
+            blurTimestamps.setCommandList(nullptr);
             ++stats.failed;
             return false;
         }
@@ -542,6 +654,7 @@ namespace nau::mgpu::ui_layer
             out.height = newest->height;
             out.userToken = newest->userToken;
             out.latencyMs = newest->latencyMs;
+            out.blurred = newest->blurred;
             return true;
         }
 
@@ -580,6 +693,7 @@ namespace nau::mgpu::ui_layer
             {
                 slot = Slot();
             }
+            blurTimestamps.shutdown();
             ownGraphics1.reset();
             ownCopy0.reset();
             queueMode = QueueMode::Shared;
@@ -587,6 +701,11 @@ namespace nau::mgpu::ui_layer
             savedTexIds.clear();
             layerRtv = gfx::GDescriptor();
             layer.reset();
+            blurredLayer.reset();
+            blurredLayerRtv = gfx::GDescriptor();
+            layerSrv = gfx::GDescriptor();
+            blurPipeline.Reset();
+            blurSignature.Reset();
             layerWidth = 0;
             layerHeight = 0;
             primaryDevice.reset();
