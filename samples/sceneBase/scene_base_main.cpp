@@ -6,6 +6,9 @@
 
 
 #include "./sample_components/asset_reloader.h"
+#include "./sample_components/cocos_ui_demo.h"
+#include "./sample_components/mgpu_toggle.h"
+#include "./sample_components/ui_stress.h"
 #include "./sample_components/scene_reloader.h"
 #include "./sample_components/window_maker.h"
 #include "./scene_loaders.h"
@@ -245,6 +248,9 @@ namespace nau::sample
 #if 1
         IScene::Ptr mainScene = co_await loadGltfScene("file:/content/scenes/scene_demo.gltf", true);
         IScene::Ptr helmetScene = co_await loadGltfScene("file:/content/scenes/damaged_helmet/DamagedHelmet.gltf", false);
+        AssetRef<> loafAsset{"file:/content/scenes/scored_loaf.gltf"};
+        auto loafView = co_await loafAsset.getAssetViewTyped<SceneAsset>();
+        IScene::Ptr loafScene = getServiceProvider().get<ISceneFactory>().createSceneFromAsset(*loafView);
         IScene::Ptr shadowScene = co_await loadGltfScene("file:/content/scenes/shadow_test.gltf", true);
         IScene::Ptr helmetTranslucentScene = co_await loadGltfScene("file:/content/scenes/damaged_helmet_translucent/DamagedHelmet_Translucent.gltf", false);
 
@@ -278,7 +284,22 @@ namespace nau::sample
 
             scene_00->getRoot().addComponent<SceneReloader>();
             scene_00->getRoot().addComponent<AssetReloader>();
-            scene_00->getRoot().addComponent<DirectionalLightComponent>();
+            scene_00->getRoot().addComponent<MgpuToggle>();
+            scene_00->getRoot().addComponent<UiStress>();
+
+            // Shadows on, so that the cascades (drawn by the second GPU in an Mgpu build, see MgpuToggle) are visible.
+            // Direction: the default of the DirectionalLightControl window of WindowMaker, (0.5, -0.5, 0): the light
+            // travels down. DirectionalLightComponent::getDirection() is the rotation applied to (1, 0, 0), so the
+            // rotation turns (1, 0, 0) into that direction.
+            // Do not build it with Matrix4::lookAtRH(Point3(), ...): Point3() does not initialize its value, the
+            // random eye turned the light direction into garbage (even NaN) at every start and the cascades broke.
+            auto& light = scene_00->getRoot().addComponent<DirectionalLightComponent>();
+            light.setCastShadows(true);
+            {
+                using namespace nau::math;
+                const Vector3 direction = normalize(Vector3(0.5f, -0.5f, 0.0f));
+                light.setRotation(Quat::rotation(Vector3(1.0f, 0.0f, 0.0f), direction));
+            }
 
             auto& env = scene_00->getRoot().addComponent<EnvironmentComponent>();
             env.setIntensity(0.5f);
@@ -296,6 +317,7 @@ namespace nau::sample
 
         sceneLoaders.push(sceneManager.activateScene(std::move(mainScene)));
         sceneLoaders.push(sceneManager.activateScene(std::move(shadowScene)));
+        sceneLoaders.push(sceneManager.activateScene(std::move(loafScene)));
         sceneLoaders.push(sceneManager.activateScene(std::move(helmetScene)));
         //sceneLoaders.push(sceneManager.activateScene(std::move(helmetTranslucentScene)));
         // todo: NAU-1295 add scene to scene when API is present
@@ -307,6 +329,9 @@ namespace nau::sample
         sceneLoaders.push(sceneManager.activateScene(sample::makeBillboardsScene({-10.0f, 0, 40.0f}, false)));
 
         co_await sceneLoaders.awaitCompletion();
+
+        // cocos2d-x UI next to the ImGui windows (nau_gui node of the render graph).
+        co_await setupCocosUiDemo();
     }
 
     // ./sample_app_delegate.cpp
