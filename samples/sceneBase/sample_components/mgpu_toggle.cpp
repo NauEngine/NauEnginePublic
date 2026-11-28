@@ -1,7 +1,6 @@
 // Copyright 2024 N-GINN LLC. All rights reserved.
 // Use of this source code is governed by a BSD-3 Clause license that can be found in the LICENSE file.
 
-
 #include "./mgpu_toggle.h"
 
 #include <algorithm>
@@ -25,7 +24,6 @@ namespace nau::sample
 
         const bridge::Status status = bridge::getStatus();
 
-        // Bottom-left corner: the other sample windows open in the top-left one.
         const ImVec2 windowSize(380, 150);
         ImGui::SetNextWindowPos(ImVec2(10, std::max(10.0f, ImGui::GetIO().DisplaySize.y - windowSize.y - 10)), ImGuiCond_Once);
         ImGui::SetNextWindowSize(windowSize, ImGuiCond_Once);
