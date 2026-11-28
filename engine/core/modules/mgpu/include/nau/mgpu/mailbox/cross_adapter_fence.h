@@ -186,7 +186,8 @@ namespace nau::mgpu
 
         /**
          * @brief Blocks the CPU until value is reached. Meant for teardown only.
-         * @return S_OK, WAIT_TIMEOUT as HRESULT on timeout, E_INVALIDARG for a value that is not enqueued.
+         * @return S_OK on completion, WAIT_TIMEOUT as HRESULT on timeout, E_INVALIDARG for an invalid fence or an
+         *         unissued value, or the failing HRESULT from the event or fence operation.
          */
         HRESULT waitOnCpu(uint64_t value, DWORD timeout_ms) const
         {
@@ -204,9 +205,22 @@ namespace nau::mgpu
                 return HRESULT_FROM_WIN32(GetLastError());
             }
             HRESULT hr = m_fences[static_cast<uint32_t>(Side::SIGNALER)]->SetEventOnCompletion(value, event);
-            if (SUCCEEDED(hr) && WaitForSingleObject(event, timeout_ms) != WAIT_OBJECT_0)
+            if (SUCCEEDED(hr))
             {
-                hr = HRESULT_FROM_WIN32(WAIT_TIMEOUT);
+                switch (WaitForSingleObject(event, timeout_ms))
+                {
+                case WAIT_OBJECT_0:
+                    break;
+                case WAIT_TIMEOUT:
+                    hr = HRESULT_FROM_WIN32(WAIT_TIMEOUT);
+                    break;
+                case WAIT_FAILED:
+                    hr = HRESULT_FROM_WIN32(GetLastError());
+                    break;
+                default:
+                    hr = E_UNEXPECTED;
+                    break;
+                }
             }
             CloseHandle(event);
             return hr;
