@@ -83,7 +83,6 @@ namespace nau::render
         void createGBufferNodes();
         void createOutlineNodes();
 
-        // Registers the "mgpu_transfer" node. Without NAU_ENABLE_MGPU it registers nothing.
         void createMgpuNodes();
 
         void resizeResolutions();
@@ -118,10 +117,6 @@ namespace nau::render
         dabfg::NodeHandle m_csmNode;
 
 #if defined(NAU_ENABLE_MGPU)
-        // Mgpu path: the second GPU draws an image in parallel with Nau's frame, it travels through a shared heap to
-        // the Mgpu device on Nau's adapter and is written into a Nau texture. On screen the scene and that image
-        // alternate, MGPU_ALTERNATE_PERIOD_FRAMES frames each. With one GPU, or with the path switched off
-        // (nau::mgpu::bridge::setEnabled), only the scene is shown.
         struct MgpuTransferState
         {
             // The bridge is tried once per enable: a failed initialization is not retried every frame.
@@ -149,8 +144,7 @@ namespace nau::render
 
         MgpuTransferState m_mgpuTransfer;
 
-        // The "mgpu_transfer" node is kept outside the debug stage, which GraphicsImpl::createRenderWindow disables.
-        // Declared after m_mgpuTransfer, so it is unregistered first.
+        // Unregister the node before destroying its transfer state.
         dabfg::NodeHandle m_mgpuNode;
 #endif
 
