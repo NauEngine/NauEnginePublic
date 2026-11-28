@@ -70,7 +70,8 @@ namespace nau::mgpu::ui_layer
         uint32_t fillRect[4] = {}; // x, y, width, height in layer pixels (y from the top); width 0 = no rectangle
 
         uint64_t userToken = 0; // returned with the layer, e.g. Nau's frame number
-        bool waitForResult = false; // synchronous submit(), see above
+        bool waitForResult = false;
+        bool blur = false; // apply the UI blur on GPU1 before transferring the layer // synchronous submit(), see above
     };
 
     struct ReadyLayer
@@ -84,6 +85,7 @@ namespace nau::mgpu::ui_layer
         uint32_t height = 0;
         uint64_t userToken = 0;
         float latencyMs = 0; // submit() -> in local memory of GPU0, observed on the CPU
+        bool blurred = false;
     };
 
     struct RendererStats

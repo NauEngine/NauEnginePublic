@@ -25,7 +25,12 @@ nau_add_module(${TargetName}
   EXPORT_AS_LIBRARY
 )
 
-target_include_directories(${TargetName} PRIVATE ${ImGuiBackendDir})
+# Embed the same blur kernel the SceneBase GPU0 composite uses.
+set(UiBlurKernel "${CMAKE_SOURCE_DIR}/samples/sceneBase/content/shaders/include/ui_blur.hlsli")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${UiBlurKernel}")
+file(READ "${UiBlurKernel}" UiBlurSource)
+configure_file(src/Bridge/ui_blur_shader.h.in generated/ui_blur_shader.h @ONLY)
+target_include_directories(${TargetName} PRIVATE ${ImGuiBackendDir} "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(${TargetName} PRIVATE imgui)
 
 # Third-party dependencies of the MGPU infrastructure (A: packages.config)

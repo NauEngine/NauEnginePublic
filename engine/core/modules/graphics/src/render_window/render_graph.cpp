@@ -857,7 +857,11 @@ namespace nau::render
                 registry.orderMeAfter(nau::utils::format("{}_{}", "nau_gui", m_swapchain).c_str());
                 registry.executionHas(dabfg::SideEffects::External);
 
-                auto uiLayer = registry.modifyTexture(nau::utils::format("{}_{}", "ui_layer", m_swapchain).c_str())
+                // ImGui gets its own texture so its blur leaves the Cocos layer sharp.
+                auto imguiLayer = registry.createTexture2d(nau::utils::format("{}_{}", "imgui_layer", m_swapchain).c_str(),
+                                                        dabfg::History::No,
+                                                        dabfg::Texture2dCreateInfo{TEXFMT_R8G8B8A8 | TEXCF_RTARGET,
+                                                                                   registry.getResolution(m_resolutionName.c_str())})
                                    .atStage(dabfg::Stage::POST_RASTER)
                                    .useAs(dabfg::Usage::COLOR_ATTACHMENT)
                                    .handle();
@@ -865,7 +869,7 @@ namespace nau::render
                 imgui_switch_state();
                 imgui_update();  // invoke init on demand
                 imgui_endframe();
-                return [uiLayer, this]()
+                return [imguiLayer, this]()
                 {
 #if defined(NAU_ENABLE_MGPU)
                     // GPU1 has drawn this ImGui frame into its own layer (mgpu_nodes.cpp, updateMgpuUiLayer) and
@@ -878,7 +882,8 @@ namespace nau::render
                     if (m_uiLayerActive)
                     {
                         d3d::set_render_target();
-                        d3d::set_render_target(const_cast<BaseTexture*>(uiLayer.get()), 0);
+                        d3d::set_render_target(const_cast<BaseTexture*>(imguiLayer.get()), 0);
+                        d3d::clearview(CLEAR_TARGET, nau::math::E3DCOLOR(0, 0, 0, 0), 0, 0);
                     }
                     else
                     {
@@ -913,7 +918,7 @@ namespace nau::render
             if (blurDown && !m_uiBlurKeyWasDown)
             {
                 m_uiBlurEnabled = !m_uiBlurEnabled;
-                NAU_LOG_INFO("UI layer blur: {}", m_uiBlurEnabled ? "on" : "off");
+                NAU_LOG_INFO("ImGui blur: {}", m_uiBlurEnabled ? "on" : "off");
             }
             m_uiBlurKeyWasDown = blurDown;
         }
@@ -927,15 +932,22 @@ namespace nau::render
             // drawn and composited on GPU 0). gpu1 is left for the second GPU.
             nau::gpu_profiler::GpuProfiler::instance().setPlacement(
                 "ui_layer", m_uiLayerActive ? nau::gpu_profiler::Placement::Gpu0 : nau::gpu_profiler::Placement::Off);
-            // F6 blur of the layer: done by ui_composite, which always runs on GPU 0 (ui_blur=gpu0), or off.
-            nau::gpu_profiler::GpuProfiler::instance().setPlacement(
-                "ui_blur", m_uiBlurEnabled ? nau::gpu_profiler::Placement::Gpu0 : nau::gpu_profiler::Placement::Off);
+            const auto localBlur = m_uiBlurEnabled && m_uiLayerActive ? nau::gpu_profiler::Placement::Gpu0
+                                                                     : nau::gpu_profiler::Placement::Off;
+            nau::gpu_profiler::GpuProfiler::instance().setPlacement("ui_blur", localBlur);
+            nau::gpu_profiler::GpuProfiler::instance().setPlacement("imgui_blur", localBlur);
         }
     }
 
     void RenderWindowImpl::createUiLayerNodes()
     {
         // NAU_UI_LAYER=0 starts with the UI drawn straight into the back buffer (1 GPU comparisons, like NAU_VSYNC).
+        // Set the initial F6 state for repeatable captures.
+        if (const char* blurVariable = std::getenv("NAU_UI_BLUR"); blurVariable != nullptr)
+        {
+            m_uiBlurEnabled = std::strcmp(blurVariable, "1") == 0;
+        }
+
         const char* variable = std::getenv("NAU_UI_LAYER");
         m_uiLayerRequested = !(variable != nullptr && variable[0] == '0' && variable[1] == '\0');
         NAU_LOG_INFO("UI layer: {} at start{}", m_uiLayerRequested ? "on" : "off", variable != nullptr ? " (NAU_UI_LAYER)" : "");
@@ -1012,10 +1024,7 @@ namespace nau::render
             };
         }));
 
-        // 2. nau_gui and debug_gui draw into the layer (render_graph.cpp, createRenderGraph).
-
-        // 3. The layer over the back buffer: back buffer = ui.rgb + back buffer * (1 - ui.a). daBfg runs this reader of
-        //    ui_layer after every node that modifies it.
+        // Composite the UI layers over the back buffer after their producers have finished.
         m_uiLayerNodes.addNode(
             dabfg::register_node(nau::utils::format("{}_{}", "ui_composite", m_swapchain).c_str(), DABFG_PP_NODE_SRC, [this](dabfg::Registry registry)
         {
@@ -1027,13 +1036,20 @@ namespace nau::render
                                .useAs(dabfg::Usage::SHADER_RESOURCE)
                                .handle();
 
-            return [uiLayer, this]()
+            auto imguiLayer = registry.readTexture(nau::utils::format("{}_{}", "imgui_layer", m_swapchain).c_str())
+                                  .optional()
+                                  .atStage(dabfg::Stage::PS_OR_CS)
+                                  .useAs(dabfg::Usage::SHADER_RESOURCE)
+                                  .handle();
+            return [=, this]()
             {
                 BaseTexture* gpu1Layer = nullptr;
+                bool drawsImGuiOnGpu1 = false;
 #if defined(NAU_ENABLE_MGPU)
                 if (m_mgpuUiLayer.hasLayer)
                 {
                     gpu1Layer = m_mgpuUiLayer.texture.getBaseTex();
+                    drawsImGuiOnGpu1 = m_mgpuUiLayer.drawsImGui;
                 }
 #endif
                 if (m_uiCompositeRenderer == nullptr || (!m_uiLayerActive && gpu1Layer == nullptr))
@@ -1042,18 +1058,25 @@ namespace nau::render
                 }
                 setRenderTarget();
                 d3d::set_srgb_backbuffer_write(false);
-                // F6 chooses the pass for every layer: Regular (plain read) or Blur (17x17 tent kernel, ui_blur.hlsli).
-                const char* pass = m_uiBlurEnabled ? "Blur" : "Regular";
-                // The layer of GPU1 first, then Nau's own ui_layer over it (same blend: premultiplied over).
+                // GPU1's ImGui layer already has its blur. Apply F6 here only to the local ImGui layer.
+                // The Cocos layer is composited last and remains sharp.
                 if (gpu1Layer != nullptr)
                 {
                     d3d::settex(0, gpu1Layer);
-                    m_uiCompositeRenderer->render(pass);
+                    m_uiCompositeRenderer->render("Regular");
+                }
+                if (m_uiLayerActive && !drawsImGuiOnGpu1)
+                {
+                    if (const auto* layer = imguiLayer.get())
+                    {
+                        d3d::settex(0, const_cast<BaseTexture*>(layer));
+                        m_uiCompositeRenderer->render(m_uiBlurEnabled ? "Blur" : "Regular");
+                    }
                 }
                 if (m_uiLayerActive)
                 {
                     d3d::settex(0, const_cast<BaseTexture*>(uiLayer.get()));
-                    m_uiCompositeRenderer->render(pass);
+                    m_uiCompositeRenderer->render("Regular");
                 }
                 d3d::settex(0, nullptr);
             };
