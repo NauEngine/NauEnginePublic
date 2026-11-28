@@ -103,4 +103,5 @@ nau_install(${TargetName} core)
 # Bridge transfer check without Nau (needs two GPUs). Only for the static runtime: Mgpu has no DLL exports.
 if(NOT BUILD_SHARED_LIBS)
   add_subdirectory(samples/BridgeTransferTest)
+  add_subdirectory(samples/MailboxTest)
 endif()
