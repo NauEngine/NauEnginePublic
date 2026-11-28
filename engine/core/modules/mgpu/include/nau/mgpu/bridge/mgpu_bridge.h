@@ -1,19 +1,7 @@
 #pragma once
 
-// Facade between Nau and the Mgpu module.
-//
-// Only plain C++ types are exposed here on purpose: Mgpu headers must not be included into Nau code
-// (global `using namespace DirectX::SimpleMath`, the `PI` macro, /permissive, static CRT).
-//
-// Transfer path (see mgpu_bridge.cpp):
-//   GPU2 (compute queue): compute shader draws an animated sine plasma -> texture -> ::GCrossAdapterResource
-//   (shared heap); the CPU does not produce the image
-//   GPU1 (Mgpu device on Nau's adapter, copy queue): shared heap -> read-back buffer -> CPU pixels
-// The CPU pixels are then written by the caller into a Nau texture (BaseTexture::lockimg).
-// pump() keeps several images in flight and never waits, so the second GPU works in parallel with Nau's frame.
-//
-// Without NAU_ENABLE_MGPU (the Mgpu target defines it publicly) this header provides inline stubs, so Nau code
-// can use the same calls whether or not Mgpu is linked.
+/// @file
+/// @brief Cross-adapter image transfer for the SceneBase demo.
 
 #include <cstdint>
 #include <memory>
@@ -73,17 +61,17 @@ namespace nau::mgpu::bridge
         TransferBridge(const TransferBridge&) = delete;
         TransferBridge& operator=(const TransferBridge&) = delete;
 
-        /// nauAdapterName: name of the adapter Nau renders on (d3d::get_device_name()); it selects the primary
-        /// device. Needs two distinct hardware adapters; returns false (see lastError()) otherwise.
+        /// @brief Selects the render adapter and a distinct hardware adapter.
+        /// @param nauAdapterName Name of the adapter used by Nau.
+        /// @return Whether the transfer bridge initialized.
         bool initialize(const char* nauAdapterName);
 
-        /// Non-blocking. Collects the images that have arrived on GPU1 (each one is checked) and, if a slot is free,
-        /// starts the next image on GPU2. frameIndex is the animation phase of the image. Returns true when a new
-        /// verified image is available in pixels().
+        /// @brief Collects completed transfers and schedules the next image when a slot is free.
+        /// @param frameIndex Animation phase of the next image.
+        /// @return Whether a new verified image is available in pixels().
         bool pump(uint32_t frameIndex);
 
-        /// Blocking: runs one full transfer and waits for it (used by the standalone test).
-        /// Returns true when the transfer completed and the received pixels match what GPU2 produced.
+        /// @brief Waits for a complete transfer and verifies the received pixels.
         bool update(uint32_t frameIndex);
 
         bool isReady() const;
@@ -105,25 +93,67 @@ namespace nau::mgpu::bridge
 
 #else
 
-    inline void setEnabled(bool) {}
-    inline bool isEnabled() { return false; }
-    inline void publishStatus(const Status&) {}
-    inline Status getStatus() { return {}; }
+    inline void setEnabled(bool)
+    {
+    }
+    inline bool isEnabled()
+    {
+        return false;
+    }
+    inline void publishStatus(const Status&)
+    {
+    }
+    inline Status getStatus()
+    {
+        return {};
+    }
 
     class TransferBridge
     {
     public:
-        bool initialize(const char*) { return false; }
-        bool pump(uint32_t) { return false; }
-        bool update(uint32_t) { return false; }
-        bool isReady() const { return false; }
-        void shutdown() {}
-        const char* lastError() const { return "Mgpu is not linked (NAU_ENABLE_MGPU is off)"; }
-        const char* primaryAdapterName() const { return ""; }
-        const char* secondaryAdapterName() const { return ""; }
-        const void* pixels() const { return nullptr; }
-        const TransferInfo& info() const { return m_info; }
-        const TransferStats& stats() const { return m_stats; }
+        bool initialize(const char*)
+        {
+            return false;
+        }
+        bool pump(uint32_t)
+        {
+            return false;
+        }
+        bool update(uint32_t)
+        {
+            return false;
+        }
+        bool isReady() const
+        {
+            return false;
+        }
+        void shutdown()
+        {
+        }
+        const char* lastError() const
+        {
+            return "Mgpu is not linked (NAU_ENABLE_MGPU is off)";
+        }
+        const char* primaryAdapterName() const
+        {
+            return "";
+        }
+        const char* secondaryAdapterName() const
+        {
+            return "";
+        }
+        const void* pixels() const
+        {
+            return nullptr;
+        }
+        const TransferInfo& info() const
+        {
+            return m_info;
+        }
+        const TransferStats& stats() const
+        {
+            return m_stats;
+        }
 
     private:
         TransferInfo m_info;
@@ -131,4 +161,4 @@ namespace nau::mgpu::bridge
     };
 
 #endif
-}
+}  // namespace nau::mgpu::bridge

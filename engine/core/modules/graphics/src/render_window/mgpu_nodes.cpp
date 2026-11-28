@@ -1,7 +1,6 @@
 // Copyright 2024 N-GINN LLC. All rights reserved.
 // Use of this source code is governed by a BSD-3 Clause license that can be found in the LICENSE file.
 
-
 #include <cstring>
 
 #include "nau/3d/dag_drv3d.h"
@@ -12,13 +11,6 @@
 namespace nau::render
 {
 #if defined(NAU_ENABLE_MGPU)
-    // Initial state of the Mgpu path of the render pipeline: the second GPU draws an image in parallel with Nau's
-    // frame, it travels through a shared heap to the Mgpu device on Nau's adapter, is written into a Nau texture and
-    // shown instead of the scene every other MGPU_ALTERNATE_PERIOD_FRAMES frames. The value is applied once, when the
-    // first render graph is created; nau::mgpu::bridge::setEnabled() switches the path at run time (SceneBaseSample:
-    // key M).
-    // It only has an effect in a build with NAU_ENABLE_MGPU (preset win_vs2022_x64_mgpu) on a machine with two distinct
-    // GPUs; with one GPU the bridge reports that it is unavailable and only the scene is shown.
     constexpr bool MGPU_TRANSFER_ENABLED = false;
 
     namespace
@@ -37,9 +29,6 @@ namespace nau::render
         static const bool switchApplied = (nau::mgpu::bridge::setEnabled(MGPU_TRANSFER_ENABLED), true);
         static_cast<void>(switchApplied);
 
-        // The node is kept in its own handle, outside the debug stage: GraphicsImpl::createRenderWindow disables
-        // that stage right after the render graph is created. While the Mgpu path is switched off the node returns
-        // right away (see updateMgpuTransfer).
         m_mgpuNode = dabfg::register_node(nau::utils::format("{}_{}", "mgpu_transfer", m_swapchain).c_str(), DABFG_PP_NODE_SRC,
                                           [this](dabfg::Registry registry)
         {
@@ -87,7 +76,6 @@ namespace nau::render
         nau::mgpu::bridge::publishStatus(status);
     }
 
-    // The newest image of the second GPU -> Nau texture: through a system-memory texture, then a GPU copy.
     void RenderWindowImpl::uploadMgpuImage()
     {
         auto& state = m_mgpuTransfer;
@@ -166,7 +154,6 @@ namespace nau::render
             return;
         }
 
-        // Never waits: collects the images that have arrived and keeps the second GPU busy with the next one.
         const uint32_t frame = state.frameCounter++;
         if (state.bridge.pump(frame))
         {
@@ -183,8 +170,6 @@ namespace nau::render
             state.reportedFailures = stats.imagesFailed;
         }
 
-        // Scene frames leave the back buffer untouched; texture frames show the newest image of the second GPU over
-        // the whole back buffer (scaled blit). Until the first image has arrived only the scene is shown.
         const bool textureFrame = (frame / MGPU_ALTERNATE_PERIOD_FRAMES) % 2 == 1;
         if (textureFrame && state.hasImage)
         {
