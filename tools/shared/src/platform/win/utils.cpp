@@ -6,8 +6,9 @@
 #include "nau/shared/platform/win/utils.h"
 
 #include <windows.h>
-#include "ShellAPI.h";
+#include "ShellAPI.h"
 #include <cstdio>
+#include <filesystem>
 #include <iostream>
 #include <stdexcept>
 
@@ -24,31 +25,30 @@ namespace nau
 {
     void WindowsUtils::openFolder(const std::string& path)
     {
-        ShellExecute(NULL, NULL, path.c_str(), NULL, NULL, SW_SHOWNORMAL);
+        ShellExecuteW(NULL, NULL, std::filesystem::u8path(path).c_str(), NULL, NULL, SW_SHOWNORMAL);
     }
     bool WindowsUtils::createLink(const std::string& from, const std::string& to)
     {
+        const auto targetPath = std::filesystem::absolute(std::filesystem::u8path(from));
+        const auto linkPath = std::filesystem::absolute(std::filesystem::u8path(to));
         CoInitialize(NULL);
 
         HRESULT hres;
-        IShellLink* psl;
+        IShellLinkW* psl;
 
-        hres = CoCreateInstance(CLSID_ShellLink, NULL, CLSCTX_INPROC_SERVER, IID_IShellLink, (LPVOID*)&psl);
+        hres = CoCreateInstance(CLSID_ShellLink, NULL, CLSCTX_INPROC_SERVER, IID_IShellLinkW, (LPVOID*)&psl);
         if (SUCCEEDED(hres))
         {
             IPersistFile* ppf;
 
-            psl->SetPath(from.c_str());
-
             hres = psl->QueryInterface(IID_IPersistFile, (LPVOID*)&ppf);
-
             if (SUCCEEDED(hres))
             {
-                WCHAR wsz[MAX_PATH];
-
-                MultiByteToWideChar(CP_ACP, 0, to.c_str(), -1, wsz, MAX_PATH);
-
-                hres = ppf->Save(wsz, TRUE);
+                hres = psl->SetPath(targetPath.c_str());
+                if (SUCCEEDED(hres))
+                {
+                    hres = ppf->Save(linkPath.c_str(), TRUE);
+                }
                 ppf->Release();
             }
             psl->Release();
