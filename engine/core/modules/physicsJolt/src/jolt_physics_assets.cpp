@@ -7,12 +7,39 @@ namespace nau::physics::jolt
 {
     namespace
     {
+        template <typename Index>
+        JPH::IndexedTriangleList readTriangles(IMeshAssetAccessor& meshAccessor, const MeshDescription& meshDesc)
+        {
+            std::vector<Index> indices(meshDesc.indexCount);
+            if (!meshAccessor.copyIndices(indices.data(), indices.size() * sizeof(Index), meshDesc.indexFormat))
+            {
+                return {};
+            }
+
+            JPH::IndexedTriangleList triangles;
+            triangles.reserve(indices.size() / 3);
+            for (size_t i = 0; i < indices.size(); i += 3)
+            {
+                const uint32_t a = indices[i], b = indices[i + 1], c = indices[i + 2];
+                if (a >= meshDesc.vertexCount || b >= meshDesc.vertexCount || c >= meshDesc.vertexCount)
+                {
+                    NAU_LOG_ERROR("Collision mesh contains an out-of-range vertex index");
+                    return {};
+                }
+                triangles.emplace_back(a, b, c, 0);
+            }
+            return triangles;
+        }
+
         void fillMeshTopology(IMeshAssetAccessor& meshAccessor, JPH::VertexList& positions, JPH::IndexedTriangleList& triangles)
         {
             static_assert(sizeof(JPH::Float3) == sizeof(float[3]));
 
             const MeshDescription meshDesc = meshAccessor.getDescription();
-            NAU_ASSERT(meshDesc.indexCount % 3 == 0);
+            if (meshDesc.vertexCount == 0 || meshDesc.indexCount == 0 || meshDesc.indexCount % 3 != 0)
+            {
+                return;
+            }
 
             positions.resize(meshDesc.vertexCount);
 
@@ -26,39 +53,22 @@ namespace nau::physics::jolt
             vOutput.front().outputBufferSize = sizeof(JPH::Float3) * positions.size();
             vOutput.front().byteStride = 0;
 
-            meshAccessor.copyVertAttribs(vOutput).ignore();
-
-            triangles.resize(meshDesc.indexCount / 3);
+            if (!meshAccessor.copyVertAttribs(vOutput))
+            {
+                return;
+            }
 
             if (meshDesc.indexFormat == ElementFormat::Uint16)
             {
-                std::vector<uint16_t> indices(meshDesc.indexCount);
-                meshAccessor.copyIndices(indices.data(), sizeof(uint16_t) * indices.size(), ElementFormat::Uint16).ignore();
-
-                for (size_t i = 0, triCount = triangles.size(); i < triCount; ++i)
-                {
-                    const uint32_t i0 = static_cast<uint32_t>(indices[i * 3 + 0]);
-                    const uint32_t i1 = static_cast<uint32_t>(indices[i * 3 + 1]);
-                    const uint32_t i2 = static_cast<uint32_t>(indices[i * 3 + 2]);
-                    triangles[i] = JPH::IndexedTriangle{i0, i1, i2, 0};
-                }
+                triangles = readTriangles<uint16_t>(meshAccessor, meshDesc);
             }
             else if (meshDesc.indexFormat == ElementFormat::Uint32)
             {
-                std::vector<uint32_t> indices(meshDesc.indexCount);
-                meshAccessor.copyIndices(indices.data(), sizeof(uint32_t) * indices.size(), ElementFormat::Uint32).ignore();
-
-                for (size_t i = 0, triCount = triangles.size(); i < triCount; ++i)
-                {
-                    const uint32_t i0 = indices[i * 3 + 0];
-                    const uint32_t i1 = indices[i * 3 + 1];
-                    const uint32_t i2 = indices[i * 3 + 2];
-                    triangles[i] = JPH::IndexedTriangle{i0, i1, i2, 0};
-                }
+                triangles = readTriangles<uint32_t>(meshAccessor, meshDesc);
             }
             else
             {
-                NAU_FAILURE("Unsupported Index Format");
+                NAU_LOG_ERROR("Unsupported collision mesh index format");
             }
         }
 

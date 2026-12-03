@@ -4,7 +4,9 @@
 #include "usd_stage_translator.h"
 
 #include <queue>
+#include <utility>
 
+#include "nau/utils/scope_guard.h"
 #include "usd_prim_translator.h"
 
 using namespace nau;
@@ -58,9 +60,22 @@ namespace UsdTranslator
 
     nau::async::Task<> StageTranslator::forceUpdate(PXR_NS::UsdPrim prim)
     {
-        auto targetAdapter = m_rootAdapter;
+        const SdfPath path = prim.GetPath();
+        // A manual refresh can target the same collider as an in-flight USD notice.
+        async::TaskSource<> finished;
+        auto previous = std::exchange(m_watchTask, finished.getTask());
+        scope_on_leave { finished.resolve(); };
+        if (previous)
+        {
+            co_await previous;
+        }
 
-        for (auto element : prim.GetPath().GetPrefixes())
+        auto targetAdapter = m_rootAdapter;
+        if (!targetAdapter)
+        {
+            co_return;
+        }
+        for (auto element : path.GetPrefixes())
         {
             if (element.ContainsPropertyElements())
             {
@@ -71,11 +86,6 @@ namespace UsdTranslator
             {
                 co_return;
             }
-        }
-
-        if (!targetAdapter)
-        {
-            co_return;
         }
 
         std::queue<IPrimAdapter::Ptr> next;
@@ -104,8 +114,11 @@ namespace UsdTranslator
 
         auto taskWrapper = [this](PXR_NS::UsdNotice::ObjectsChanged const& n)
         {
-            m_watchTask = [](StageTranslator& self, PXR_NS::UsdNotice::ObjectsChanged const& notice, Task<> previousTask) -> Task<>
+            TaskSource<> finished;
+            auto previous = std::exchange(m_watchTask, finished.getTask());
+            [](StageTranslator& self, PXR_NS::UsdNotice::ObjectsChanged const& notice, Task<> previousTask, TaskSource<> finished) -> Task<>
             {
+                scope_on_leave { finished.resolve(); };
                 std::set<IPrimAdapter::Ptr> updated;
                 std::vector<SdfPath> resyncedPaths;
                 std::vector<SdfPath> changedInfoOnlyPaths;
@@ -257,12 +270,24 @@ namespace UsdTranslator
 
                     co_await updateFunc(targetAdapter);
                 }
-            }(*this, n, std::move(m_watchTask));
+            }(*this, n, std::move(previous), std::move(finished)).detach();
         };
 
         NAU_ASSERT(!m_watcher);
         m_watcher = std::make_shared<UsdProxy::StageObjectChangedWatcher>(m_usdStage, taskWrapper);
         return *this;
+    }
+
+    async::Task<> StageTranslator::stopFollowing()
+    {
+        m_watcher.reset();
+        async::TaskSource<> finished;
+        auto pending = std::exchange(m_watchTask, finished.getTask());
+        scope_on_leave { finished.resolve(); };
+        if (pending)
+        {
+            co_await pending;
+        }
     }
 
     nau::async::Task<> StageTranslator::initSceneObjects(UsdPrim prim, nau::scene::ObjectWeakRef<nau::scene::SceneObject> dest, IPrimAdapter::Ptr& parent)
