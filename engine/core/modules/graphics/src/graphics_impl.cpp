@@ -11,6 +11,7 @@
 
 #include "graphics_assets/shader_asset.h"
 #include "graphics_assets/texture_asset.h"
+#include "nau/app/application.h"
 #include "nau/app/core_window_manager.h"
 #include "nau/app/platform_window.h"
 #include "nau/app/window_manager.h"
@@ -290,6 +291,13 @@ namespace nau
             co_return false;
         }
 
+        if (getApplication().isClosing())
+        {
+            // Scene activation and deactivation may still have work on the pre-render queue.
+            co_await executeRenderJobs();
+            co_return true;
+        }
+
         IFrameAllocator* frameAllocator = IFrameAllocator::getFrameAllocator();
         NAU_ASSERT(frameAllocator, "Frame allocator is not initialized");
         bool hasPrepared = frameAllocator->prepareFrame();
@@ -297,8 +305,17 @@ namespace nau
 
         for (auto& [world, scene] : m_worldToGraphicScene)
         {
-            auto task = scene->update();
-            task.detach();
+            if (getApplication().isClosing())
+            {
+                break;
+            }
+
+            // Asset loads can suspend while the update holds references to scene nodes.
+            const Result<> updateResult = co_await scene->update().doTry();
+            if (!updateResult)
+            {
+                NAU_LOG_WARNING("Graphics scene update failed: {}", updateResult.getError()->getMessage());
+            }
         }
 
         d3d::finish_render_commands();
@@ -307,7 +324,10 @@ namespace nau
 
         d3d::finish_render_commands();
 
-        renderMainScene();
+        if (!getApplication().isClosing())
+        {
+            renderMainScene();
+        }
 
         co_return true;
     }

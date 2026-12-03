@@ -4,6 +4,8 @@
 
 #include "main_loop_service.h"
 
+#include <EASTL/utility.h>
+
 #include "nau/gui/dag_imgui.h"
 
 namespace nau
@@ -133,8 +135,26 @@ namespace nau
         return async::makeResolvedTask();
     }
 
+    void MainLoopService::setApplicationStartupTask(async::Task<> task)
+    {
+        NAU_FATAL(!m_applicationStartupTask);
+        m_applicationStartupTask = eastl::move(task);
+    }
+
+    bool MainLoopService::isApplicationStartupComplete() const
+    {
+        return m_applicationStartupTask && m_applicationStartupTask.isReady();
+    }
+
     async::Task<> MainLoopService::shutdownMainLoop()
     {
+        if (m_applicationStartupTask)
+        {
+            // Startup can still be activating scene components on other executors.
+            async::Task<> startupTask = eastl::move(m_applicationStartupTask);
+            (co_await startupTask.doTry()).ignore();
+        }
+
         if (m_sceneManager)
         {
             co_await m_sceneManager->shutdown();

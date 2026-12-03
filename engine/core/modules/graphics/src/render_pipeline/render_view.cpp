@@ -24,6 +24,10 @@ nau::RenderView::RenderView(eastl::string_view viewName) :
     {
         nau::shader_globals::addVariable("normalMatrix", sizeof(math::Matrix4));
     }
+    if (!nau::shader_globals::containsName("prepassView"))
+    {
+        nau::shader_globals::addVariable("prepassView", sizeof(math::Matrix4));
+    }
     if (!nau::shader_globals::containsName("worldMatrix"))
     {
         nau::shader_globals::addVariable("worldMatrix", sizeof(math::Matrix4));
@@ -104,7 +108,7 @@ void nau::RenderView::renderInstanced(const nau::math::Matrix4& vp) const
     }
 }
 
-void nau::RenderView::renderZPrepass(const nau::math::Matrix4& vp, nau::MaterialAssetView* zPrepassMat) const
+void nau::RenderView::renderZPrepass(const nau::math::Matrix4& vp, nau::MaterialAssetView* zPrepassMat, bool writeNormals) const
 {
     if (m_instanceData == nullptr)
     {
@@ -112,8 +116,13 @@ void nau::RenderView::renderZPrepass(const nau::math::Matrix4& vp, nau::Material
     }
 
     NAU_ASSERT(zPrepassMat);
-    zPrepassMat->setRoBuffer("default", "instanceBuffer", m_instanceData);
-    zPrepassMat->setRoBuffer("skinned", "instanceBuffer", m_instanceData);
+    zPrepassMat->setRoBuffer(writeNormals ? "normals" : "default", "instanceBuffer", m_instanceData);
+    zPrepassMat->setRoBuffer(writeNormals ? "skinnedNormals" : "skinned", "instanceBuffer", m_instanceData);
+    const char* maskedPipeline = writeNormals ? "maskedNormals" : "masked";
+    if (zPrepassMat->hasPipeline(maskedPipeline))
+    {
+        zPrepassMat->setRoBuffer(maskedPipeline, "instanceBuffer", m_instanceData);
+    }
 
     for (auto& list : m_lists)
     {
@@ -121,11 +130,11 @@ void nau::RenderView::renderZPrepass(const nau::math::Matrix4& vp, nau::Material
         {
             if (!ent.instancingSupported || ent.instancesCount == 1)
             {
-                ent.renderZPrepass(vp, zPrepassMat);
+                ent.renderZPrepass(vp, zPrepassMat, writeNormals);
             }
             else
             {
-                ent.renderZPrepassInstanced(vp, zPrepassMat);
+                ent.renderZPrepassInstanced(vp, zPrepassMat, writeNormals);
             }
         }
     }
