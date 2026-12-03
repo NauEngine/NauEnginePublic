@@ -58,9 +58,22 @@ namespace nau
             auto relativePath = FileSystemExtensions::getRelativeAssetPath(metaInfo.assetPath, true).string();
             const auto dbMeta = dbManager.get(metaInfo.uid);
             const std::string sourcePath = std::format("{}+[{}]", relativePath.c_str(), primToCompile.GetName().GetString());
+            const auto assetPath = std::filesystem::path(metaInfo.assetPath);
+            const std::string nausdPath = relativePath + assetPath.extension().string() + ".nausd";
 
-            if (!dbMeta.isError() && dbManager.compiled(metaInfo.uid) && !isDirty(metaInfo.assetPath, dbMeta->lastModified))
+            if (!dbMeta.isError() && dbManager.compiled(metaInfo.uid)
+                && !isDirty(metaInfo.assetPath, dbMeta->lastModified))
             {
+                if (dbMeta->sourcePath != sourcePath.c_str()
+                    || std::filesystem::path(dbMeta->nausdPath.c_str()).lexically_normal()
+                        != std::filesystem::path(nausdPath).lexically_normal())
+                {
+                    auto updatedMeta = *dbMeta;
+                    updatedMeta.sourcePath = sourcePath.c_str();
+                    updatedMeta.nausdPath = nausdPath.c_str();
+                    return updatedMeta;
+                }
+
                 return NauMakeError("Skipping compilation, asset's {} prim {} is not dirty!", metaInfo.assetPath, primToCompile.GetName().GetString());
             }
 
@@ -86,14 +99,13 @@ namespace nau
 
             const std::filesystem::path dbPath = std::filesystem::path(std::to_string(folderIndex)) / (toString(metaInfo.uid) + ".gltf");
 
-            auto assetPath = std::filesystem::path(metaInfo.assetPath);
             AssetMetaInfo composedMeshMeta;
             composedMeshMeta.uid = metaInfo.uid;
             composedMeshMeta.dbPath = dbPath.string().c_str();
             composedMeshMeta.kind = "Model";
             composedMeshMeta.sourceType = assetPath.extension().string().c_str() + 1;
             composedMeshMeta.sourcePath = sourcePath.c_str();
-            composedMeshMeta.nausdPath = ((relativePath + assetPath.extension().string()) + ".nausd").c_str();
+            composedMeshMeta.nausdPath = nausdPath.c_str();
             composedMeshMeta.dirty = false;
             composedMeshMeta.lastModified = std::filesystem::last_write_time(metaInfo.assetPath).time_since_epoch().count();
 
