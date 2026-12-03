@@ -4,6 +4,8 @@
 
 #include "nau/app/run_application.h"
 
+#include "main_loop/main_loop_service.h"
+
 #include "nau/app/application.h"
 #include "nau/app/application_services.h"
 #include "nau/app/core_window_manager.h"
@@ -24,8 +26,9 @@ namespace nau
             NAU_RTTI_CLASS(nau::DelegateLoop, IGamePreUpdate, IGamePostUpdate, IRttiObject)
 
         public:
-            DelegateLoop(ApplicationDelegate& appDelegate) :
-                m_appDelegate(appDelegate)
+            DelegateLoop(ApplicationDelegate& appDelegate, MainLoopService& mainLoop) :
+                m_appDelegate(appDelegate),
+                m_mainLoop(mainLoop)
             {
             }
 
@@ -35,12 +38,7 @@ namespace nau
 
             void gamePostUpdate(std::chrono::milliseconds dt) override
             {
-                if (!m_appStartupTask || !m_appStartupTask.isReady())
-                {
-                    return;
-                }
-
-                if (getApplication().isClosing())
+                if (getApplication().isClosing() || !m_mainLoop.isApplicationStartupComplete())
                 {
                     return;
                 }
@@ -48,16 +46,9 @@ namespace nau
                 m_appDelegate.onApplicationStep(dt);
             }
 
-            void startupAppDelegate()
-            {
-                NAU_FATAL(!m_appStartupTask);
-
-                m_appStartupTask = m_appDelegate.startupApplication();
-            }
-
         private:
             ApplicationDelegate& m_appDelegate;
-            async::Task<> m_appStartupTask;
+            MainLoopService& m_mainLoop;
         };
     }  // namespace
 
@@ -76,7 +67,8 @@ namespace nau
 #endif
         getServiceProvider().addService(createPlatformWindowService());
 
-        getServiceProvider().addService(eastl::make_unique<DelegateLoop>(*this));
+        MainLoopService& mainLoop = getServiceProvider().get<MainLoopService>();
+        getServiceProvider().addService(eastl::make_unique<DelegateLoop>(*this, mainLoop));
 
         return initializeServices();
     }
@@ -95,7 +87,7 @@ namespace nau
         getServiceProvider().get<IWindowManager>().getActiveWindow().setVisible(true);
 
         appDelegate->onApplicationInitialized();
-        getServiceProvider().get<DelegateLoop>().startupAppDelegate();
+        getServiceProvider().get<MainLoopService>().setApplicationStartupTask(appDelegate->startupApplication());
 
         while (app->step())
         {
