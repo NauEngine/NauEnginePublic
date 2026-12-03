@@ -301,7 +301,7 @@ namespace nau
         {
             if (entry.path().extension() == extension)
             {
-                return entry.path().string();
+                return pathToUtf8(entry.path());
             }
         }
         return "";

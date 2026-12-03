@@ -226,11 +226,11 @@ namespace nau
         // Starts a new popen process and read output
         if (args->generateSolutionFile)
         {
-            const std::filesystem::path buildPath = projectPath / "build";
+            const std::string buildPath = pathToUtf8(projectPath / "build");
 
-            LOG_INFO("Generating solution file at path {}", buildPath.string());
+            LOG_INFO("Generating solution file at path {}", buildPath);
 
-            const std::string makeArgs = std::format("cmake -B {} -S {} --preset {} -A x64", buildPath.string(), projectPath.string(), args->cMakePreset);
+            const std::string makeArgs = std::format("cmake -B \"{}\" -S \"{}\" --preset {} -A x64", buildPath, pathToUtf8(projectPath), args->cMakePreset);
 
             IProcessWorker process;
 
@@ -239,7 +239,7 @@ namespace nau
                 return result("Could not generate solution file!", ErrorCode::internalError);
             }
 
-            LOG_INFO("Solution generated at path {}", buildPath.string());
+            LOG_INFO("Solution generated at path {}", buildPath);
 
             if (args->openIde)
             {
