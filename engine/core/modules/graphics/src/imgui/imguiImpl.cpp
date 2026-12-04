@@ -16,6 +16,8 @@
 //#include "nau/dataBlock/dag_dataBlockUtils.h"
 #include "nau/osApiWrappers/dag_direct.h"
 #include "nau/diag/logging.h"
+#include <mutex>
+#include <thread>
 
 
 
@@ -38,7 +40,10 @@ static float overlay_window_bg_alpha = 0.5f;
 static eastl::unique_ptr<ImFontConfig> requested_font_cfg;
 static constexpr float MIN_SCALE = 1.0f;
 static constexpr float MAX_SCALE = 4.0f;
-static bool frameEnded = true;
+// State change handlers may call back into the ImGui backend.
+static std::recursive_mutex imgui_mutex;
+// The thread that opens a frame owns it until EndFrame or Render.
+static std::thread::id frame_thread;
 
 static bool imguiSubmenuEnabled = true;
 
@@ -147,6 +152,7 @@ static bool init()
 
 bool init_on_demand()
 {
+  std::lock_guard<std::recursive_mutex> lock(imgui_mutex);
   if (is_initialized)
     return true;
   bool success = init();
@@ -186,6 +192,7 @@ static void handle_state_change_request()
 
 void imgui_shutdown()
 {
+  std::lock_guard<std::recursive_mutex> lock(imgui_mutex);
   if (is_initialized)
   {
     ImPlot::DestroyContext();
@@ -195,6 +202,7 @@ void imgui_shutdown()
   imgui_save_blk();
 
   is_initialized = false;
+  frame_thread = {};
   renderer.reset();
 
   if(cachedDrawData)
@@ -215,25 +223,54 @@ void imgui_shutdown()
   on_state_change_functions.reset();
 }
 
-ImGuiState imgui_get_state() { return imgui_state; }
+ImGuiState imgui_get_state()
+{
+  std::lock_guard<std::recursive_mutex> lock(imgui_mutex);
+  return imgui_state;
+}
 
 bool imgui_want_capture_mouse() { return ImGui::GetIO().WantCaptureMouse; }
 
 void imgui_request_state_change(ImGuiState new_state)
 {
+  std::lock_guard<std::recursive_mutex> lock(imgui_mutex);
   requested_state = new_state;
   is_state_change_requested = true;
 }
 
 void imgui_register_on_state_change_handler(OnStateChangeHandlerFunc func)
 {
+  std::lock_guard<std::recursive_mutex> lock(imgui_mutex);
   if (on_state_change_functions == nullptr)
     on_state_change_functions = eastl::make_unique<eastl::vector<OnStateChangeHandlerFunc>>();
   on_state_change_functions->push_back(func);
 }
 
+static void end_frame()
+{
+  ImGui::EndFrame();
+  frame_thread = {};
+}
+
+static bool can_render_frame()
+{
+  return (frame_thread == std::thread::id{} || frame_thread == std::this_thread::get_id()) &&
+    is_initialized && ImGui::GetFrameCount() > 0;
+}
+
 void imgui_update()
 {
+  std::lock_guard<std::recursive_mutex> lock(imgui_mutex);
+  const std::thread::id currentThread = std::this_thread::get_id();
+  if (frame_thread != std::thread::id{})
+  {
+    if (frame_thread != currentThread)
+      return;
+
+    // Recover an unfinished frame on its owner, including after a focus change.
+    end_frame();
+  }
+
   handle_state_change_request();
 
   if (imgui_state == ImGuiState::OFF)
@@ -262,28 +299,17 @@ void imgui_update()
   io.DeltaTime = ref_time_delta_to_usec(curt - reft) * 1e-6f;
   reft = curt;
 
-  // work-around to handle issue when fullscreen game loses focus and throw endless assertion:
-  // "(g.FrameCount == 0 || g.FrameCountEnded == g.FrameCount) && "Forgot to call Render() or EndFrame() at the end of the previous
-  // frame?""
-  if (!frameEnded)
-    imgui_endframe();
   ImGui::NewFrame();
-  frameEnded = false;
+  frame_thread = currentThread;
 }
 
 void imgui_endframe()
 {
-  ImGui::EndFrame();
-  frameEnded = true;
+  std::lock_guard<std::recursive_mutex> lock(imgui_mutex);
+  if (frame_thread != std::this_thread::get_id())
+    return;
+  end_frame();
 }
-
-void imgui_render()
-{
-  ImGui::Render();
-  renderer->render(ImGui::GetDrawData());
-  frameEnded = true;
-}
-
 
 ImDrawData* copyDrawData(ImDrawData* data)
 {
@@ -307,9 +333,28 @@ ImDrawData* copyDrawData(ImDrawData* data)
     return res;
 }
 
+void imgui_render()
+{
+  std::unique_lock<std::recursive_mutex> lock(imgui_mutex);
+  if (!can_render_frame())
+    return;
+
+  ImGui::Render();
+  frame_thread = {};
+  eastl::unique_ptr<ImDrawData, decltype(&deleteDrawData)> drawData(copyDrawData(ImGui::GetDrawData()), deleteDrawData);
+  // The backend may wait for the main thread executor.
+  lock.unlock();
+  renderer->render(drawData.get());
+}
 
 void imgui_cache_render_data()
 {
+    std::lock_guard<std::recursive_mutex> lock(imgui_mutex);
+    if (!can_render_frame())
+    {
+        return;
+    }
+
     if(cachedDrawData)
     {
         deleteDrawData(cachedDrawData);
@@ -318,11 +363,12 @@ void imgui_cache_render_data()
 
     ImGui::Render();
     cachedDrawData = copyDrawData(ImGui::GetDrawData());
-    frameEnded = true;
+    frame_thread = {};
 }
 
 void imgui_copy_render_data()
 {
+    std::lock_guard<std::recursive_mutex> lock(imgui_mutex);
     if(cachedDrawData == nullptr)
     {
         return;
@@ -339,6 +385,7 @@ void imgui_copy_render_data()
 }
 
 
+// Rendering the snapshot can wait for the main-thread executor.
 void imgui_render_copied_data()
 {
     if(copiedDrawData)
