@@ -13,6 +13,13 @@
 #include "nau/render/render_window.h"
 #include "render/daBfg/bfg.h"
 
+#if defined(NAU_ENABLE_MGPU)
+#include <chrono>
+
+#include "nau/3d/dag_resPtr.h"
+#include "nau/mgpu/bridge/mgpu_bridge.h"
+#endif
+
 namespace nau
 {
     class GraphicsImpl;
@@ -73,6 +80,8 @@ namespace nau::render
         void createGBufferNodes();
         void createOutlineNodes();
 
+        void createMgpuNodes();
+
         void resizeResolutions();
 
     private:
@@ -103,6 +112,38 @@ namespace nau::render
         GraphNodes m_debugNodes;
 
         dabfg::NodeHandle m_csmNode;
+
+#if defined(NAU_ENABLE_MGPU)
+        struct MgpuTransferState
+        {
+            // The bridge is tried once per enable: a failed initialization is not retried every frame.
+            bool initAttempted = false;
+            bool hasImage = false; // targetTexture holds at least one image of the second GPU
+            uint32_t frameCounter = 0;
+            uint64_t reportedFailures = 0;
+            uint32_t imagesSinceReport = 0;
+            float imagesPerSecond = 0;
+            std::chrono::steady_clock::time_point lastReport;
+            nau::mgpu::bridge::TransferBridge bridge;
+            TexPtr stagingTexture; // CPU-writable (system memory) copy of the received image
+            TexPtr targetTexture; // GPU texture that receives the image from the staging texture
+        };
+
+        // Frames of the scene, then frames of the second GPU's image, and so on. 1 = strict frame-by-frame alternation.
+        static constexpr uint32_t MGPU_ALTERNATE_PERIOD_FRAMES = 30;
+        // Log line and status update for the UI (images per second, latency, failures).
+        static constexpr float MGPU_REPORT_PERIOD_SECONDS = 2.0f;
+
+        void updateMgpuTransfer();
+        void releaseMgpuTransfer();
+        void uploadMgpuImage();
+        void publishMgpuStatus() const;
+
+        MgpuTransferState m_mgpuTransfer;
+
+        // Unregister the node before destroying its transfer state.
+        dabfg::NodeHandle m_mgpuNode;
+#endif
 
         eastl::map<NauRenderStage, GraphNodes&> m_graphStages = {
             {    NauRenderStage::GBufferStage,     m_gBufferNodes},
