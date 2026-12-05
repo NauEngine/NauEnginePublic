@@ -3,6 +3,8 @@
 
 
 #include <imgui.h>
+#include <cstring>
+#include "nau/scene/components/static_mesh_component.h"
 
 
 #include "./sample_components/asset_reloader.h"
@@ -242,31 +244,100 @@ namespace nau::sample
         builder.writeAssetToStream(stream, asset).ignore();
     }
 
-    async::Task<> startupDemo()
+    // Each shuttle carries a batch of parts. Animate one parent per line so that the
+    // renderer sees moving geometry without a separate animation player per helmet.
+    async::Task<> loadWorkshop(int lanes)
+    {
+        using namespace scene;
+        using namespace math;
+        auto& factory = getServiceProvider().get<ISceneFactory>();
+        auto& manager = getServiceProvider().get<ISceneManager>();
+        auto hall = factory.createEmptyScene();
+        hall->setName("Helmet assembly hall");
+        auto& root = hall->getRoot();
+        root.addComponent<animation::AnimationManager>();
+        auto helmet = co_await loadDemoScene("file:/content/scenes/damaged_helmet/DamagedHelmet.gltf");
+        auto clearHelmet = co_await loadDemoScene("file:/content/scenes/damaged_helmet_translucent/DamagedHelmet_Translucent.gltf");
+        auto& part = *helmet->getRoot().getChildObjects(true).front();
+        auto& inspectionPart = *clearHelmet->getRoot().getChildObjects(true).front();
+
+        StaticMeshAssetRef cube("file:/content/scenes/shadow_test.gltf+[mesh/0]");
+        auto box = [&](SceneObject& parent, vec3 position, vec3 halfSize)
+        {
+            auto& obj = parent.attachChild(factory.createSceneObject<StaticMeshComponent>());
+            obj.getRootComponent<StaticMeshComponent>().setMeshGeometry(cube);
+            obj.setScale(halfSize);
+            obj.setTranslation(position);
+        };
+        const int rows = lanes == 16 ? 32 : 16;
+        const float span = rows * 1.7f;
+        box(root, {0, -0.3f, -span / 2}, {lanes * 3.6f + 2, 0.3f, span / 2 + 5});
+        for (int lane = 0; lane < lanes; ++lane)
+        {
+            const float x = (lane - (lanes - 1) * 0.5f) * 7.2f;
+            box(root, {x, 1, -span / 2}, {2.65f, 0.18f, span / 2 + 1});
+            for (float side : {-1.f, 1.f})
+            {
+                box(root, {x + side * 2.7f, 1.24f, -span / 2}, {0.08f, 0.15f, span / 2 + 1});
+                for (int support = 0; support < 4; ++support)
+                    box(root, {x + side * 2.3f, 0.48f, -span * (support + 0.5f) / 4}, {0.16f, 0.48f, 0.22f});
+            }
+            auto& shuttle = root.attachChild(factory.createSceneObject());
+            shuttle.setName("Inspection shuttle");
+            for (int row = 0; row < rows; ++row)
+                for (int col = 0; col < 4; ++col)
+                {
+                    auto& obj = shuttle.attachChild(part.clone());
+                    obj.setScale({0.52f, 0.52f, 0.52f});
+                    obj.setTranslation({x + (col - 1.5f) * 1.3f, 1.72f, -(row + 0.5f) * 1.7f});
+                }
+            auto motion = rtti::createInstance<animation::TransformAnimation>();
+            auto editor = motion->createEditor();
+            const float travel = lane % 2 ? 0.85f : -0.85f;
+            editor.addKeyFrame(0, Transform::identity());
+            editor.addKeyFrame(80, Transform(quat::identity(), vec3(0, 0, travel), vec3(1, 1, 1)));
+            auto cycle = rtti::createInstance<animation::AnimationInstance>("Shuttle cycle", motion);
+            cycle->setPlayMode(animation::PlayMode::PingPong);
+            shuttle.addComponent<animation::AnimationComponent>().addAnimation(cycle);
+            const int samples = lanes == 16 ? 4 : 2;
+            for (int i = 0; i < samples; ++i)
+            {
+                const float z = -span * (i + 0.5f) / samples;
+                box(root, {x + 3.1f, 0.65f, z}, {0.48f, 0.65f, 0.6f});
+                // Local task lighting catches the passing helmets and the inspection sample.
+                box(root, {x + 3.55f, 1.7f, z}, {0.07f, 1.7f, 0.07f});
+                box(root, {x + 3.08f, 3.4f, z}, {0.54f, 0.08f, 0.14f});
+                auto& lamp = root.attachChild(factory.createSceneObject<OmnilightComponent>());
+                lamp.setTranslation({x + 2.7f, 3.18f, z});
+                auto& light = lamp.getRootComponent<OmnilightComponent>();
+                light.setColor({1.0f, 0.86f, 0.68f});
+                light.setIntensity(4.0f);
+                light.setRadius(4.5f);
+                auto& obj = root.attachChild(inspectionPart.clone());
+                obj.setScale({0.55f, 0.55f, 0.55f});
+                obj.setTranslation({x + 3.1f, 1.86f, z});
+            }
+        }
+        co_await manager.activateScene(std::move(hall));
+        for (int lane = 0; lane < lanes; ++lane)
+            for (int station = 0; station < 4; ++station)
+            {
+                auto robot = co_await loadGltfScene("file:/content/scenes/robot/robot_skeletal_pbr.gltf", false);
+                robot->getRoot().setTranslation({(lane - (lanes - 1) * 0.5f) * 7.2f - 3.2f,
+                    0, -span * (station + 0.5f) / 4});
+                co_await manager.activateScene(std::move(robot));
+            }
+    }
+
+    async::Task<> startupDemo(int lanes)
     {
         using namespace nau::async;
         using namespace nau::scene;
-#if 1
-        IScene::Ptr mainScene = co_await loadGltfScene("file:/content/scenes/scene_demo.gltf", true);
-        IScene::Ptr helmetScene = co_await loadGltfScene("file:/content/scenes/damaged_helmet/DamagedHelmet.gltf", false);
-        AssetRef<> loafAsset{"file:/content/scenes/scored_loaf.gltf"};
-        auto loafView = co_await loafAsset.getAssetViewTyped<SceneAsset>();
-        IScene::Ptr loafScene = getServiceProvider().get<ISceneFactory>().createSceneFromAsset(*loafView);
-        IScene::Ptr shadowScene = co_await loadGltfScene("file:/content/scenes/shadow_test.gltf", true);
-        IScene::Ptr helmetTranslucentScene = co_await loadGltfScene("file:/content/scenes/damaged_helmet_translucent/DamagedHelmet_Translucent.gltf", false);
-
-        IScene::Ptr skeletalAnimScene = co_await loadGltfScene("file:/content/scenes/robot/robot_skeletal_pbr.gltf", false);
-#else
-        auto scene = co_await loadDemoScene("file:/content/scenes/scene_demo.nscene_json");
-#endif
-
-        mainScene->setName("Main");
-
         auto& sceneManager = getServiceProvider().get<scene::ISceneManager>();
         auto& sceneFactory = getServiceProvider().get<scene::ISceneFactory>();
 
         {  // choose camera control kind: from scene object or standalone detached camera (from cam. manager):
-            constexpr CamControlKind CameraControlKind = CamControlKind::UseCameraManager;
+            const auto CameraControlKind = lanes ? CamControlKind::UseSceneObject : CamControlKind::UseCameraManager;
 
             auto scene_00 = sceneFactory.createEmptyScene();
             scene_00->setName("scene_00");
@@ -274,14 +345,19 @@ namespace nau::sample
             ObjectWeakRef<SceneObject> cameraObject;
             if (CameraControlKind == CamControlKind::UseSceneObject)
             {
-                cameraObject = scene_00->getRoot().attachChild(sceneFactory.createSceneObject<scene::CameraComponent>());
+                auto& overlook = scene_00->getRoot().attachChild(sceneFactory.createSceneObject());
+                const float distance = lanes == 16 ? 72.f : 40.f;
+                overlook.setTranslation({0, distance * 0.62f, distance * 0.70f});
+                overlook.setRotation(math::quat::rotationX(-0.49f));
+                cameraObject = overlook.attachChild(sceneFactory.createSceneObject<scene::CameraComponent>());
             }
             else
             {
                 cameraObject = scene_00->getRoot().attachChild(sceneFactory.createSceneObject());
             }
             cameraObject->setName("Camera.Main");
-            cameraObject->addComponent<CameraControl>().setCamControlKind(CameraControlKind);
+            auto& cameraControl = cameraObject->addComponent<CameraControl>();
+            if (!lanes) cameraControl.setCamControlKind(CameraControlKind);
 
             // One "Settings" window with a section per component below (search, collapsing list).
             scene_00->getRoot().addComponent<SettingsPanel>();
@@ -315,7 +391,31 @@ namespace nau::sample
             
 
             co_await sceneManager.activateScene(std::move(scene_00));
+            if (lanes) cameraControl.setCamControlKind(CameraControlKind);
         }
+        if (lanes)
+        {
+            co_await loadWorkshop(lanes);
+            co_await setupCocosUiDemo();
+            NAU_LOG_INFO("Workshop ready: {} inspection lines", lanes);
+            co_return;
+        }
+#if 1
+        IScene::Ptr mainScene = co_await loadGltfScene("file:/content/scenes/scene_demo.gltf", true);
+        IScene::Ptr helmetScene = co_await loadGltfScene("file:/content/scenes/damaged_helmet/DamagedHelmet.gltf", false);
+        AssetRef<> loafAsset{"file:/content/scenes/scored_loaf.gltf"};
+        auto loafView = co_await loafAsset.getAssetViewTyped<SceneAsset>();
+        IScene::Ptr loafScene = getServiceProvider().get<ISceneFactory>().createSceneFromAsset(*loafView);
+        IScene::Ptr shadowScene = co_await loadGltfScene("file:/content/scenes/shadow_test.gltf", true);
+        IScene::Ptr helmetTranslucentScene = co_await loadGltfScene("file:/content/scenes/damaged_helmet_translucent/DamagedHelmet_Translucent.gltf", false);
+
+        IScene::Ptr skeletalAnimScene = co_await loadGltfScene("file:/content/scenes/robot/robot_skeletal_pbr.gltf", false);
+#else
+        auto scene = co_await loadDemoScene("file:/content/scenes/scene_demo.nscene_json");
+#endif
+
+        mainScene->setName("Main");
+
         nau::async::TaskCollection sceneLoaders;
 
         sceneLoaders.push(sceneManager.activateScene(std::move(mainScene)));
@@ -357,7 +457,13 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv)
 
     using namespace nau;
 
-    ApplicationDelegate::Ptr sampleAppDelegate = sample::createSampleAppDelegate(sample::startupDemo);
+    int lanes = 0;
+    for (int i = 1; i < argc; ++i)
+    {
+        if (std::strcmp(argv[i], "--workshop") == 0) lanes = 8;
+        if (std::strcmp(argv[i], "--workshop-stress") == 0) lanes = 16;
+    }
+    ApplicationDelegate::Ptr sampleAppDelegate = sample::createSampleAppDelegate([lanes]() { return sample::startupDemo(lanes); });
 
     return nau::runApplication(std::move(sampleAppDelegate));
 }
