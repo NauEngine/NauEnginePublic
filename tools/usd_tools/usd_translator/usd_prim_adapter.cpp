@@ -18,6 +18,11 @@ namespace UsdTranslator
     {
     }
 
+    nau::scene::ObjectWeakRef<nau::scene::Component> IPrimAdapter::getComponent() const
+    {
+        return nullptr;
+    }
+
     PXR_NS::UsdPrim IPrimAdapter::getPrim() const
     {
         return m_prim;

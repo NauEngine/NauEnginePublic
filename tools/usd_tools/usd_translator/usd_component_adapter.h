@@ -24,7 +24,7 @@ namespace UsdTranslator
         std::string_view getType() const override;
         nau::async::Task<nau::scene::ObjectWeakRef<nau::scene::SceneObject>> initializeSceneObject(nau::scene::ObjectWeakRef<nau::scene::SceneObject> dest) override;
         nau::scene::ObjectWeakRef<nau::scene::SceneObject> getSceneObject() const override;
-        nau::scene::ObjectWeakRef<nau::scene::Component> getComponent() const;
+        nau::scene::ObjectWeakRef<nau::scene::Component> getComponent() const override;
         nau::async::Task<> update() override;
         bool isValid() const override;
 
