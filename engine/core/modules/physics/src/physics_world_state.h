@@ -22,6 +22,7 @@ namespace nau::physics
         uint64_t collisionRevision;
         math::vec3 collisionScale;
         math::quat collisionRotation;
+        bool collisionShapeDirty = false;
 
         PhysicsBodyEntry(const RigidBodyComponent& inRigidBodyComponent, nau::Ptr<IPhysicsBody> inPhysicsBody,
             uint64_t inCollisionRevision, math::quat inCollisionRotation) :
