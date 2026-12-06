@@ -73,7 +73,7 @@ namespace nau::physics
     {
         eastl::erase_if(m_bodies, [&components](const PhysicsBodyEntry& entry)
         {
-            return eastl::find_if(components.begin(), components.end(), [&entry](const scene::DeactivatedComponentData& c)
+            return eastl::any_of(components.begin(), components.end(), [&entry](const scene::DeactivatedComponentData& c)
             {
                 return c.componentUid == entry.componentUid;
             });

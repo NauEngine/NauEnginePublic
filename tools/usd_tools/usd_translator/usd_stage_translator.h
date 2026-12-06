@@ -28,6 +28,8 @@ namespace UsdTranslator
         nau::async::Task<> forceUpdate(PXR_NS::UsdPrim prim);
 
         StageTranslator& follow();
+        // Stop receiving USD notices and finish queued scene edits before unloading the target.
+        nau::async::Task<> stopFollowing();
 
         nau::async::Task<> initScene();
 
