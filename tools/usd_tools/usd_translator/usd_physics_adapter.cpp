@@ -51,37 +51,64 @@ namespace UsdTranslator
             co_return;
         }
 
-        if (!m_modelAttr)
+        if (m_modelAttr)
         {
-            if (!m_component)
+            SdfAssetPath model;
+            m_modelAttr.Get(&model);
+            if (m_component && model.GetAssetPath() == m_modelPath)
             {
-                m_component = m_obj->addComponent<RigidBodyComponent>([this](RigidBodyComponent& component)
+                co_return;
+            }
+            if (m_component)
+            {
+                m_obj->removeComponent(m_component);
+                m_component = nullptr;
+            }
+            m_modelPath = model.GetAssetPath();
+            if (AssetPath meshPath = getMeshAsset(m_modelPath))
+            {
+                m_component = co_await m_obj->addComponentAsync<RigidBodyComponent>([this, meshPath](RigidBodyComponent& component)
                 {
                     initializeRigidBodyComponent(component);
+                    component.setMeshCollision(meshPath);
                 });
             }
             co_return;
         }
 
-        SdfAssetPath model;
-        m_modelAttr.Get(&model);
-        if (m_component && model.GetAssetPath() == m_modelPath)
+        UsdGeomXformCache cache;
+        bool resetsXformStack = false;
+        auto localTransform = cache.GetLocalTransformation(getPrim(), &resetsXformStack);
+        const math::vec3 scale{float(localTransform.GetRow3(0).GetLength()),
+            float(localTransform.GetRow3(1).GetLength()), float(localTransform.GetRow3(2).GetLength())};
+        auto rotation = m_component ? m_component->getRotation() : math::quat::identity();
+        if (localTransform.Orthonormalize(false))
         {
-            co_return;
+            // Primitive colliders are symmetric under a local axis reflection.
+            if (localTransform.GetDeterminant3() < 0.0)
+            {
+                localTransform.SetRow3(0, -localTransform.GetRow3(0));
+            }
+            const auto usdRotation = localTransform.ExtractRotationQuat();
+            const auto xyz = usdRotation.GetImaginary();
+            rotation = {float(xyz[0]), float(xyz[1]), float(xyz[2]), float(usdRotation.GetReal())};
         }
-        if (m_component)
+
+        if (!m_component)
         {
-            m_obj->removeComponent(m_component);
-            m_component = nullptr;
-        }
-        m_modelPath = model.GetAssetPath();
-        if (AssetPath meshPath = getMeshAsset(m_modelPath))
-        {
-            m_component = co_await m_obj->addComponentAsync<RigidBodyComponent>([this, meshPath](RigidBodyComponent& component)
+            m_component = m_obj->addComponent<RigidBodyComponent>([this, scale, rotation](RigidBodyComponent& component)
             {
                 initializeRigidBodyComponent(component);
-                component.setMeshCollision(meshPath);
+                component.setScale(scale);
+                component.setRotation(rotation);
+                updateRigidBodyComponent(component);
             });
+        }
+        else
+        {
+            m_component->setScale(scale);
+            m_component->setRotation(rotation);
+            updateRigidBodyComponent(*m_component);
         }
     }
 

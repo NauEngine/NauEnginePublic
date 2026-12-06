@@ -87,6 +87,7 @@ namespace UsdTranslator::test
                 {
                     diag::setDeviceError(eastl::make_unique<TestDeviceError>());
                     NauCheckResult(loadModulesList(NAU_MODULES_LIST));
+                    NauCheckResult(loadModulesList("Physics"));
                     getServiceProvider().addService(eastl::make_unique<DebugLines>());
                     return ResultSuccess;
                 });
