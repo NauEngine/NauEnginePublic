@@ -711,6 +711,38 @@ namespace UsdTranslator::test
         expectBounds("Cube", {0.5, 1.25, 2.25});
     }
 
+    TEST_F(RigidBodySizes, RestoringRadiusAppliesScaleChangedWhileSizeWasInvalid)
+    {
+        auto sphere = addBody("Sphere", "RigidBodySphere");
+        ASSERT_TRUE(pxr::UsdGeomXformable(sphere).AddScaleOp(pxr::UsdGeomXformOp::PrecisionDouble).Set(pxr::GfVec3d(1)));
+        openScene();
+        expectBounds("Sphere", {1, 1, 1});
+        edit(sphere, "radius", 0.0);
+        edit(sphere, "xformOp:scale", pxr::GfVec3d(2));
+        expectBounds("Sphere", {1, 1, 1});
+        edit(sphere, "radius", 1.0);
+        expectBounds("Sphere", {2, 2, 2});
+        const auto creations = m_factory->shapeCreations;
+        synchronize();
+        edit(sphere, "radius", 1.0);
+        EXPECT_EQ(m_factory->shapeCreations, creations);
+    }
+
+    TEST_F(RigidBodySizes, RestoringExtentAppliesRotationChangedWhileSizeWasInvalid)
+    {
+        auto cube = addBody("Cube", "RigidBodyCube");
+        ASSERT_TRUE(cube.GetAttribute(pxr::TfToken("extent")).Set(pxr::GfVec3d(1, 3, 2)));
+        pxr::GfTransform transform;
+        ASSERT_TRUE(pxr::UsdGeomXformable(cube).AddTransformOp().Set(transform.GetMatrix()));
+        openScene();
+        edit(cube, "extent", pxr::GfVec3d(0, 3, 2));
+        transform.SetRotation(pxr::GfRotation(pxr::GfVec3d(0, 0, 1), 90));
+        edit(cube, "xformOp:transform", transform.GetMatrix());
+        expectBounds("Cube", {1, 3, 2});
+        edit(cube, "extent", pxr::GfVec3d(1, 3, 2));
+        expectBounds("Cube", {3, 1, 2});
+    }
+
     TEST_F(RigidBodySizes, CapsuleKeepsItsRoundedEnds)
     {
         auto capsule = addBody("Capsule", "RigidBodyCapsule");

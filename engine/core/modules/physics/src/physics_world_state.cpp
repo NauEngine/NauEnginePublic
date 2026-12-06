@@ -254,7 +254,7 @@ namespace nau::physics
                 entry->collisionScale = collisionScale;
                 entry->collisionRotation = collisionRotation;
                 if (!component.getMeshCollision() &&
-                    (scaleChanged || rotationChanged || !entry->physicsBody ||
+                    (entry->collisionShapeDirty || scaleChanged || rotationChanged || !entry->physicsBody ||
                         !hasSamePrimitiveGeometry(entry->appliedCollisions, component.getCollisions())))
                 {
                     auto shape = validScale ? createPrimitiveCollision(component.getCollisions()) : nullptr;
@@ -273,6 +273,9 @@ namespace nau::physics
                         }
                     }
 
+                    // Retry a rejected transform on the next edit, even if the
+                    // primitive dimensions return to their last applied values.
+                    entry->collisionShapeDirty = !applied;
                     if (applied)
                     {
                         entry->appliedCollisions = component.getCollisions();
