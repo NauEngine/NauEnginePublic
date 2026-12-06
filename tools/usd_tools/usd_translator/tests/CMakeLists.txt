@@ -4,6 +4,7 @@ set(TargetName test_usd_translator)
 set(SOURCES
     main.cpp
     test_rigid_body_sizes.cpp
+    test_mesh_colliders.cpp
 )
 
 add_executable(${TargetName} ${SOURCES})
@@ -20,6 +21,7 @@ target_include_directories(${TargetName} PRIVATE "${PhysicsSourceDir}/src")
 target_compile_definitions(${TargetName} PRIVATE
   NAU_TEST_USD_PLUGINS="$<TARGET_FILE_DIR:NauPhysicsSchema>"
   NAU_TEST_NATIVE_SCENE="${CMAKE_CURRENT_SOURCE_DIR}/data/collider_sizes.nausd_scene"
+  NAU_TEST_ASSET_DB="${CMAKE_CURRENT_SOURCE_DIR}/../../../../samples/assetDbSample/assets_database"
 )
 add_dependencies(${TargetName} NauUsdFormat)
 

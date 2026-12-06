@@ -3,7 +3,10 @@
 
 #pragma once
 
+#include <string>
+
 #include <nau/scene/scene.h>
+#include <pxr/usd/usd/attribute.h>
 #include <pxr/usd/usd/stage.h>
 
 #include "nau/physics/physics_body.h"
@@ -20,7 +23,7 @@ namespace UsdTranslator
     class PhysicsRigidBodyAdapter : public IPrimAdapter
     {
     public:
-        PhysicsRigidBodyAdapter(PXR_NS::UsdPrim prim);
+        PhysicsRigidBodyAdapter(PXR_NS::UsdPrim prim, PXR_NS::UsdAttribute modelAttr = {});
 
         bool isValid() const override;
         nau::async::Task<> update() override;
@@ -37,14 +40,18 @@ namespace UsdTranslator
         // Called at initialization and on subsequent USD edits. Mesh assets are initialized separately.
         virtual void updateRigidBodyComponent(nau::physics::RigidBodyComponent& component) const {};
 
-        void preInitRigidBodyComponent(nau::physics::RigidBodyComponent& component) const;
+        void initializeRigidBodyComponent(nau::physics::RigidBodyComponent& component) const;
 
-        static nau::AssetPath getMeshAsset(const PXR_NS::SdfAssetPath& sdfPath);
         static nau::physics::IPhysicsMaterial::Ptr createMaterial(const PXR_NS::UsdPrim& prim);
 
     protected:
 
         nau::scene::ObjectWeakRef<nau::scene::SceneObject> m_obj;
         nau::scene::ObjectWeakRef<nau::physics::RigidBodyComponent> m_component;
+
+    private:
+        static nau::AssetPath getMeshAsset(const std::string& modelPath);
+        PXR_NS::UsdAttribute m_modelAttr;
+        std::string m_modelPath;
     };
 }  // namespace UsdTranslator
