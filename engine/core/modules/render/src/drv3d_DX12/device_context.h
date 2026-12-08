@@ -805,8 +805,12 @@ struct CommandStreamSet
     }
     if (listsInUse < lists.size())
     {
-      result = lists[listsInUse++];
-      result->Reset(pool.Get(), nullptr);
+      result = lists[listsInUse];
+      if (!DX12_CHECK_OK(result->Reset(pool.Get(), nullptr)))
+      {
+        return {};
+      }
+      ++listsInUse;
     }
     else
     {
@@ -826,10 +830,14 @@ struct CommandStreamSet
     }
     return result;
   }
-  void frameReset()
+  [[nodiscard]] bool frameReset()
   {
-    DX12_CHECK_RESULT(pool->Reset());
+    if (!pool || !DX12_CHECK_OK(pool->Reset()))
+    {
+      return false;
+    }
     listsInUse = 0;
+    return true;
   }
   void shutdown()
   {
