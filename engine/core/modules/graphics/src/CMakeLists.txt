@@ -69,6 +69,10 @@ target_link_libraries(${TargetName} PUBLIC
     CoreAssets
 )
 
+if(NAU_ENABLE_MGPU)
+    target_link_libraries(${TargetName} PRIVATE Mgpu)
+endif()
+
 target_compile_definitions(${TargetName} PRIVATE
     NAU_GRAPHICS_BUILD=1
 )

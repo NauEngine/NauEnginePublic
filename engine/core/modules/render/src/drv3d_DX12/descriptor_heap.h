@@ -349,7 +349,7 @@ class ManagedDescriptorHeapBase
   D3D12_CPU_DESCRIPTOR_HANDLE cpuBaseAddress = {};
   uint32_t entrySize = 0;
 
-protected:
+public:
   ManagedDescriptorHeapBase(ID3D12Device *device, uint32_t entry_size, uint32_t heap_size, D3D12_DESCRIPTOR_HEAP_TYPE type) :
     entrySize{entry_size}
   {
@@ -365,7 +365,6 @@ protected:
     }
   }
 
-public:
   ManagedDescriptorHeapBase() = default;
   ~ManagedDescriptorHeapBase() = default;
   ManagedDescriptorHeapBase(const ManagedDescriptorHeapBase &) = delete;
