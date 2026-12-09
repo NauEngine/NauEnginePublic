@@ -12,6 +12,23 @@ namespace nau
 {
     namespace utils
     {
+        std::filesystem::path getContentRelativePath(const std::filesystem::path& path, const std::filesystem::path& projectRoot)
+        {
+            if (path.empty())
+            {
+                return {};
+            }
+
+            std::error_code ec;
+            auto relativePath = std::filesystem::relative(path, projectRoot / getAssetsSubfolderDefaultName(), ec);
+            if (ec || relativePath.empty() || relativePath == "." || *relativePath.begin() == "..")
+            {
+                return {};
+            }
+
+            return relativePath;
+        }
+
         constexpr int DEFAULT_INDEX = 0;
 
         int findIndex(const std::filesystem::path& path, FileSystem& fs, const std::vector<int>& indexes)
