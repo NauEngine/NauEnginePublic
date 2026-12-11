@@ -3,7 +3,10 @@
 
 
 #include <imgui.h>
+#include <algorithm>
+#include <cstdlib>
 #include <cstring>
+#include <string>
 #include "nau/scene/components/static_mesh_component.h"
 
 
@@ -244,21 +247,21 @@ namespace nau::sample
         builder.writeAssetToStream(stream, asset).ignore();
     }
 
-    // Each shuttle carries a batch of parts. Animate one parent per line so that the
-    // renderer sees moving geometry without a separate animation player per helmet.
-    async::Task<> loadWorkshop(int lanes)
+    // Each shuttle carries a batch of loaves. Animate one parent per line so that the
+    // renderer sees moving geometry without a separate animation player per loaf.
+    // The loaves are the GPU load of the scene: one is 1,000,000 triangles in 11 meshes, so the geometry grows much
+    // faster than the number of objects the CPU has to walk.
+    async::Task<> loadWorkshop(int lanes, int loaves)
     {
         using namespace scene;
         using namespace math;
         auto& factory = getServiceProvider().get<ISceneFactory>();
         auto& manager = getServiceProvider().get<ISceneManager>();
         auto hall = factory.createEmptyScene();
-        hall->setName("Helmet assembly hall");
+        hall->setName("Assembly hall");
         auto& root = hall->getRoot();
         root.addComponent<animation::AnimationManager>();
-        auto helmet = co_await loadDemoScene("file:/content/scenes/damaged_helmet/DamagedHelmet.gltf");
         auto clearHelmet = co_await loadDemoScene("file:/content/scenes/damaged_helmet_translucent/DamagedHelmet_Translucent.gltf");
-        auto& part = *helmet->getRoot().getChildObjects(true).front();
         auto& inspectionPart = *clearHelmet->getRoot().getChildObjects(true).front();
 
         StaticMeshAssetRef cube("file:/content/scenes/shadow_test.gltf+[mesh/0]");
@@ -269,8 +272,24 @@ namespace nau::sample
             obj.setScale(halfSize);
             obj.setTranslation(position);
         };
-        const int rows = lanes == 16 ? 32 : 16;
-        const float span = rows * 1.7f;
+        // The hall grows with the number of lines: 3.4 m of belt each, at least two loaf rows in the shortest hall.
+        const float span = std::max(10.4f, 3.4f * lanes);
+        // A loaf is 5 x 1.7 x 2.2; turned along the line, two fit side by side on a belt.
+        constexpr int LoafMeshes = 11;
+        constexpr float LoafPitch = 5.2f;
+        const int loafRows = static_cast<int>(span / LoafPitch);
+        auto loaf = [&](SceneObject& parent, vec3 position)
+        {
+            auto& obj = parent.attachChild(factory.createSceneObject());
+            obj.setTranslation(position);
+            obj.setRotation(quat::rotationY(1.5707963f));
+            for (int mesh = 0; mesh < LoafMeshes; ++mesh)
+            {
+                auto& section = obj.attachChild(factory.createSceneObject<StaticMeshComponent>());
+                const std::string path = "file:/content/scenes/scored_loaf.gltf+[mesh/" + std::to_string(mesh) + "]";
+                section.getRootComponent<StaticMeshComponent>().setMeshGeometry(StaticMeshAssetRef(path.c_str()));
+            }
+        };
         box(root, {0, -0.3f, -span / 2}, {lanes * 3.6f + 2, 0.3f, span / 2 + 5});
         for (int lane = 0; lane < lanes; ++lane)
         {
@@ -284,13 +303,14 @@ namespace nau::sample
             }
             auto& shuttle = root.attachChild(factory.createSceneObject());
             shuttle.setName("Inspection shuttle");
-            for (int row = 0; row < rows; ++row)
-                for (int col = 0; col < 4; ++col)
-                {
-                    auto& obj = shuttle.attachChild(part.clone());
-                    obj.setScale({0.52f, 0.52f, 0.52f});
-                    obj.setTranslation({x + (col - 1.5f) * 1.3f, 1.72f, -(row + 0.5f) * 1.7f});
-                }
+            // The loaves are dealt to the lines in turn: two side by side, then further along the line, then on top.
+            for (int index = lane; index < loaves; index += lanes)
+            {
+                const int slot = index / lanes;
+                const int row = slot / 2;
+                const float side = slot % 2 ? 1.2f : -1.2f;
+                loaf(shuttle, {x + side, 2.05f + 1.75f * (row / loafRows), -(row % loafRows + 0.5f) * LoafPitch});
+            }
             auto motion = rtti::createInstance<animation::TransformAnimation>();
             auto editor = motion->createEditor();
             const float travel = lane % 2 ? 0.85f : -0.85f;
@@ -299,12 +319,12 @@ namespace nau::sample
             auto cycle = rtti::createInstance<animation::AnimationInstance>("Shuttle cycle", motion);
             cycle->setPlayMode(animation::PlayMode::PingPong);
             shuttle.addComponent<animation::AnimationComponent>().addAnimation(cycle);
-            const int samples = lanes == 16 ? 4 : 2;
+            const int samples = std::max(1, lanes / 4);
             for (int i = 0; i < samples; ++i)
             {
                 const float z = -span * (i + 0.5f) / samples;
                 box(root, {x + 3.1f, 0.65f, z}, {0.48f, 0.65f, 0.6f});
-                // Local task lighting catches the passing helmets and the inspection sample.
+                // Local task lighting catches the passing loaves and the inspection sample.
                 box(root, {x + 3.55f, 1.7f, z}, {0.07f, 1.7f, 0.07f});
                 box(root, {x + 3.08f, 3.4f, z}, {0.54f, 0.08f, 0.14f});
                 auto& lamp = root.attachChild(factory.createSceneObject<OmnilightComponent>());
@@ -329,7 +349,7 @@ namespace nau::sample
             }
     }
 
-    async::Task<> startupDemo(int lanes)
+    async::Task<> startupDemo(int lanes, int loaves)
     {
         using namespace nau::async;
         using namespace nau::scene;
@@ -345,11 +365,12 @@ namespace nau::sample
             ObjectWeakRef<SceneObject> cameraObject;
             if (CameraControlKind == CamControlKind::UseSceneObject)
             {
-                auto& overlook = scene_00->getRoot().attachChild(sceneFactory.createSceneObject());
-                const float distance = lanes == 16 ? 72.f : 40.f;
-                overlook.setTranslation({0, distance * 0.62f, distance * 0.70f});
-                overlook.setRotation(math::quat::rotationX(-0.49f));
-                cameraObject = overlook.attachChild(sceneFactory.createSceneObject<scene::CameraComponent>());
+                // The pose goes on the camera object itself: the renderer does not take the transform of a parent
+                // object into account, so a camera under a posed parent looks from the origin.
+                cameraObject = scene_00->getRoot().attachChild(sceneFactory.createSceneObject<scene::CameraComponent>());
+                const float distance = 8.f + 4.f * lanes;
+                cameraObject->setTranslation({0, distance * 0.62f, distance * 0.70f});
+                cameraObject->setRotation(math::quat::rotationX(-0.49f));
             }
             else
             {
@@ -395,9 +416,9 @@ namespace nau::sample
         }
         if (lanes)
         {
-            co_await loadWorkshop(lanes);
+            co_await loadWorkshop(lanes, loaves);
             co_await setupCocosUiDemo();
-            NAU_LOG_INFO("Workshop ready: {} inspection lines", lanes);
+            NAU_LOG_INFO("Workshop ready: {} inspection lines, {} loaves", lanes, loaves);
             co_return;
         }
 #if 1
@@ -457,13 +478,32 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv)
 
     using namespace nau;
 
+    // --workshop          the assembly hall, 16 inspection lines.
+    // --lanes N           that many lines instead, 1..32 (default 16). Lines load mostly the CPU (belts, lamps, four
+    //                     robots each) and the loading time. The camera moves away with them, so a loaf covers fewer
+    //                     pixels and costs the GPU less: about 4.8 ms per loaf with 1 line, 2.8 ms with 4, 1.5 ms
+    //                     with 16 (RTX 4060 Laptop, 1920x1080).
+    // --loaves N          loaves on the lines, 0..256 (default two per line). One loaf is 1,000,000 triangles in
+    //                     11 meshes: the GPU load of the scene.
+    //
+    // Recommended (RTX 4060 Laptop, 1920x1080, VSync off; share of the frame the GPU0 works):
+    //   --workshop --loaves 16            ~88%,  28 FPS   comparison of UI on GPU0 / GPU1 (GPU bound)
+    //   --workshop                        ~90%,  17-19 FPS  maximum load (32 loaves)
+    //   --workshop --loaves 1             ~57%,  74 FPS   half load
+    //   --workshop --lanes 8 --loaves 0   ~18%, 143 FPS   CPU bound: the render thread limits the frame
+    // Repeat every run at least three times: the same scene differs by up to 13% between runs.
+    constexpr int WorkshopLanes = 16;
     int lanes = 0;
+    int loaves = -1;
     for (int i = 1; i < argc; ++i)
     {
-        if (std::strcmp(argv[i], "--workshop") == 0) lanes = 8;
-        if (std::strcmp(argv[i], "--workshop-stress") == 0) lanes = 16;
+        if (std::strcmp(argv[i], "--workshop") == 0 && lanes == 0) lanes = WorkshopLanes;
+        if (std::strcmp(argv[i], "--lanes") == 0 && i + 1 < argc) lanes = std::clamp(std::atoi(argv[++i]), 1, 32);
+        if (std::strcmp(argv[i], "--loaves") == 0 && i + 1 < argc) loaves = std::clamp(std::atoi(argv[++i]), 0, 256);
     }
-    ApplicationDelegate::Ptr sampleAppDelegate = sample::createSampleAppDelegate([lanes]() { return sample::startupDemo(lanes); });
+    if (loaves < 0) loaves = 2 * lanes;
+    ApplicationDelegate::Ptr sampleAppDelegate =
+        sample::createSampleAppDelegate([lanes, loaves]() { return sample::startupDemo(lanes, loaves); });
 
     return nau::runApplication(std::move(sampleAppDelegate));
 }
