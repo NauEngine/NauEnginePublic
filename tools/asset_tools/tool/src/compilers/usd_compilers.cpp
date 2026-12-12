@@ -8,6 +8,7 @@
 #include <nau/shared/logger.h>
 #include <pxr/usd/usdGeom/metrics.h>
 #include <pxr/usd/sdf/copyUtils.h>
+#include <pxr/usd/sdf/layer.h>
 
 #include "nau/asset_tools/asset_compiler.h"
 #include "nau/asset_tools/asset_utils.h"
@@ -55,12 +56,31 @@ namespace nau
                 return NauMakeError("Prim {} is not a mesh!", extraInfo->meshSource);
             }
 
-            auto relativePath = FileSystemExtensions::getRelativeAssetPath(metaInfo.assetPath, true).string();
-            const auto dbMeta = dbManager.get(metaInfo.uid);
-            const std::string sourcePath = std::format("{}+[{}]", relativePath.c_str(), primToCompile.GetName().GetString());
-
-            if (!dbMeta.isError() && dbManager.compiled(metaInfo.uid) && !isDirty(metaInfo.assetPath, dbMeta->lastModified))
+            auto relativeSource = utils::getContentRelativePath(metaInfo.assetPath, projectRootPath);
+            const auto relativeMeta = utils::getContentRelativePath(stage->GetRootLayer()->GetRealPath(), projectRootPath);
+            if (relativeSource.empty() || relativeMeta.empty())
             {
+                return NauMakeError("Cannot resolve source and meta paths for mesh {} relative to project content", metaInfo.assetPath);
+            }
+
+            const auto dbMeta = dbManager.get(metaInfo.uid);
+            const std::string sourcePath = std::format("{}+[{}]", relativeSource.replace_extension().generic_string(), primToCompile.GetName().GetString());
+            const auto assetPath = std::filesystem::path(metaInfo.assetPath);
+            const std::string nausdPath = relativeMeta.generic_string();
+
+            if (!dbMeta.isError() && dbManager.compiled(metaInfo.uid)
+                && !isDirty(metaInfo.assetPath, dbMeta->lastModified))
+            {
+                if (dbMeta->sourcePath != sourcePath.c_str()
+                    || std::filesystem::path(dbMeta->nausdPath.c_str()).lexically_normal()
+                        != std::filesystem::path(nausdPath).lexically_normal())
+                {
+                    auto updatedMeta = *dbMeta;
+                    updatedMeta.sourcePath = sourcePath.c_str();
+                    updatedMeta.nausdPath = nausdPath.c_str();
+                    return updatedMeta;
+                }
+
                 return NauMakeError("Skipping compilation, asset's {} prim {} is not dirty!", metaInfo.assetPath, primToCompile.GetName().GetString());
             }
 
@@ -86,14 +106,13 @@ namespace nau
 
             const std::filesystem::path dbPath = std::filesystem::path(std::to_string(folderIndex)) / (toString(metaInfo.uid) + ".gltf");
 
-            auto assetPath = std::filesystem::path(metaInfo.assetPath);
             AssetMetaInfo composedMeshMeta;
             composedMeshMeta.uid = metaInfo.uid;
             composedMeshMeta.dbPath = dbPath.string().c_str();
             composedMeshMeta.kind = "Model";
             composedMeshMeta.sourceType = assetPath.extension().string().c_str() + 1;
             composedMeshMeta.sourcePath = sourcePath.c_str();
-            composedMeshMeta.nausdPath = ((relativePath + assetPath.extension().string()) + ".nausd").c_str();
+            composedMeshMeta.nausdPath = nausdPath.c_str();
             composedMeshMeta.dirty = false;
             composedMeshMeta.lastModified = std::filesystem::last_write_time(metaInfo.assetPath).time_since_epoch().count();
 

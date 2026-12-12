@@ -10,6 +10,7 @@
 #include <nau/usd_meta_tools/usd_meta_generator.h>
 #include <pxr/usd/usd/attribute.h>
 #include <pxr/usd/usd/relationship.h>
+#include <pxr/usd/sdf/layer.h>
 
 #include <format>
 #include <sstream>
@@ -115,13 +116,22 @@ namespace nau
         }
     }
 
-    bool isDirtyAsset(nau::UsdMetaInfo& metaInfo, AssetDatabaseManager& dbManager)
+    bool isDirtyAsset(nau::UsdMetaInfo& metaInfo, AssetDatabaseManager& dbManager,
+                      const PXR_NS::UsdStageRefPtr& stage, const std::string& projectRootPath)
     {
         auto dbMeta = dbManager.get(metaInfo.uid);
         auto& sourcePath = metaInfo.assetPath;
         auto lastTimeWrite = std::filesystem::last_write_time(sourcePath).time_since_epoch().count();
 
-        const bool dirty = dbMeta.isError() || lastTimeWrite > dbMeta->lastModified || !dbManager.exist(metaInfo.uid) || !dbManager.compiled(metaInfo.uid);
+        bool metaPathChanged = false;
+        if (!dbMeta.isError() && !dbMeta->nausdPath.empty())
+        {
+            const auto metaPath = utils::getContentRelativePath(stage->GetRootLayer()->GetRealPath(), projectRootPath);
+            metaPathChanged = !metaPath.empty()
+                && metaPath != std::filesystem::path(dbMeta->nausdPath.c_str()).lexically_normal();
+        }
+
+        const bool dirty = dbMeta.isError() || lastTimeWrite > dbMeta->lastModified || !dbManager.exist(metaInfo.uid) || !dbManager.compiled(metaInfo.uid) || metaPathChanged;
 
         return dirty;
     }
@@ -254,7 +264,7 @@ namespace nau
             LOG_INFO("Asset {} not found in database, its new asset, adding to folder {}", meta.assetPath, *assetDbIndex);
         }
 
-        if (!isDirtyAsset(meta, db))
+        if (!isDirtyAsset(meta, db, stage, projectRootPath))
         {
             LOG_INFO("Asset {} is not dirty, skipping...", meta.assetPath);
             auto dbMeta = db.get(meta.uid);
