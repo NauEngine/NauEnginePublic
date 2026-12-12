@@ -261,6 +261,7 @@ namespace nau::render
         }
 
         createOutlineNodes();
+        createMgpuNodes();
     }
 
     void RenderWindowImpl::createSkyboxNode(ScenePass& pass, GraphNodes& nodes)

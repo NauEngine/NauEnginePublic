@@ -41,6 +41,7 @@ option(NAU_FORCE_ENABLE_SHADER_COMPILER_TOOL "Enable build for ShaderCompilerToo
 option(NAU_PACKAGE_BUILD "Enabled for packaged build" OFF)
 option(NAU_MATH_USE_DOUBLE_PRECISION "Enable double precision for math" OFF)
 option(NAU_ENABLE_LTO "Enable link-time optimization for engine targets (Release, MSVC only)" OFF)
+option(NAU_ENABLE_MGPU "Build the Mgpu module and link its bridge into Graphics (Windows, static runtime only)" OFF)
 
 option(BUILD_SHARED_LIBS "Build shared libs" ON)
 
@@ -48,6 +49,16 @@ if (BUILD_SHARED_LIBS)
   message (STATUS "Configure for dynamic (DLL) runtime")
 else()
   message (STATUS "Configure for static (monolith) runtime")
+endif()
+
+if (NAU_ENABLE_MGPU)
+  if (NOT WIN32)
+    message (FATAL_ERROR "NAU_ENABLE_MGPU requires Windows: Mgpu is a Direct3D 12 module.")
+  endif()
+  if (BUILD_SHARED_LIBS)
+    message (FATAL_ERROR "NAU_ENABLE_MGPU requires BUILD_SHARED_LIBS=OFF: Mgpu has no DLL exports.")
+  endif()
+  message (STATUS "Mgpu module is enabled")
 endif()
 
 if (NAU_PACKAGE_BUILD)

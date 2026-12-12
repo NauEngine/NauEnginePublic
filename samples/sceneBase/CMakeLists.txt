@@ -19,6 +19,13 @@ target_link_libraries(${TargetName} PRIVATE
     VFX
 )
 
+# The MgpuToggle component uses only nau/mgpu/bridge/mgpu_bridge.h. Without the root option NAU_ENABLE_MGPU
+# this header declares inline stubs, so the sample builds in every configuration.
+target_include_directories(${TargetName} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../engine/core/modules/mgpu/include)
+if(NAU_ENABLE_MGPU)
+  target_compile_definitions(${TargetName} PRIVATE NAU_ENABLE_MGPU=1)
+endif()
+
 target_precompile_headers(${TargetName} PRIVATE pch.h)
 target_include_directories(${TargetName} PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/content/shaders/include)
 

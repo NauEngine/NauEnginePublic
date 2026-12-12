@@ -13,6 +13,13 @@
 #include "nau/render/render_window.h"
 #include "render/daBfg/bfg.h"
 
+#if defined(NAU_ENABLE_MGPU)
+    #include <chrono>
+
+    #include "nau/3d/dag_resPtr.h"
+    #include "nau/mgpu/bridge/mgpu_bridge.h"
+#endif
+
 namespace nau
 {
     class GraphicsImpl;
@@ -65,6 +72,13 @@ namespace nau::render
 
     private:
         void createOutlineNodes();
+
+        /**
+         * @brief Registers the node of the Mgpu transfer bridge.
+         *
+         * Registers nothing when the engine is built without NAU_ENABLE_MGPU.
+         */
+        void createMgpuNodes();
 
         void queueViewportResize(int32_t width, int32_t height, int framesToWait);
         void resizeResolutions();
@@ -123,6 +137,46 @@ namespace nau::render
         GraphNodes m_debugNodes;
 
         GraphNodes m_previewNodes;
+
+#if defined(NAU_ENABLE_MGPU)
+        /**
+         * @brief State of the Mgpu transfer path of the window.
+         *
+         * The secondary adapter draws an image in parallel with the frame of the engine. The bridge brings the image
+         * to the adapter of the engine, where it is written into a texture. On screen the scene and the image take
+         * turns, MGPU_ALTERNATE_PERIOD_FRAMES frames each. With one adapter, or while the path is switched off
+         * with nau::mgpu::bridge::setEnabled, only the scene is shown.
+         */
+        struct MgpuTransferState
+        {
+            bool initAttempted = false;  ///< The bridge is initialized once per switching on, a failure is not retried every frame.
+            bool hasImage = false;       ///< targetTexture holds at least one image of the secondary adapter.
+            uint32_t frameCounter = 0;
+            uint64_t reportedFailures = 0;
+            uint32_t imagesSinceReport = 0;
+            float imagesPerSecond = 0;
+            std::chrono::steady_clock::time_point lastReport;
+            nau::mgpu::bridge::TransferBridge bridge;
+            TexPtr stagingTexture;  ///< System memory copy of the received image.
+            TexPtr targetTexture;   ///< Texture that receives the image from the staging texture.
+        };
+
+        /// Number of scene frames that is followed by the same number of frames with the image of the secondary adapter.
+        static constexpr uint32_t MGPU_ALTERNATE_PERIOD_FRAMES = 30;
+        /// Period of the log line and of the status update for the user interface.
+        static constexpr float MGPU_REPORT_PERIOD_SECONDS = 2.0f;
+
+        void updateMgpuTransfer();
+        void releaseMgpuTransfer();
+        void uploadMgpuImage();
+        void publishMgpuStatus() const;
+
+        MgpuTransferState m_mgpuTransfer;
+
+        // The node does not belong to a render stage, so disabling a stage does not remove it.
+        // Declared after m_mgpuTransfer, so it is unregistered first.
+        dabfg::NodeHandle m_mgpuNode;
+#endif
 
         eastl::map<NauRenderStage, GraphNodes&> m_graphStages = {
             {    NauRenderStage::GBufferStage,     m_gBufferNodes},
