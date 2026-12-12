@@ -9,9 +9,12 @@
 #include "nau/physics/jolt/jolt_physics_math.h"
 
 #include <cmath>
+#include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
 #include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
 #include <Jolt/Physics/Collision/Shape/CylinderShape.h>
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
+#include <Jolt/Physics/Collision/Shape/ScaleHelpers.h>
+#include <Jolt/Physics/Collision/Shape/GetTrianglesContext.h>
 
 namespace nau::physics::jolt
 {
@@ -25,6 +28,36 @@ namespace nau::physics::jolt
         inline TFloat getCylinderConvexRadius(TFloat halfHeight, TFloat radius)
         {
             return eastl::min(eastl::min(JPH::cDefaultConvexRadius, halfHeight), radius);
+        }
+
+        void addCapsuleHullPoints(JPH::Array<JPH::Vec3>& points, float radius, float halfHeight, JPH::Vec3Arg scale)
+        {
+            // Reuse Jolt's level-2 cap vertices across scale edits. A sphere has zero cylinder height.
+            static const auto hemisphere = []
+            {
+                JPH::StaticArray<JPH::Vec3, 192> triangles;
+                JPH::GetTrianglesContextVertexList::sCreateHalfUnitSphereTop(triangles, 2);
+                JPH::StaticArray<JPH::Vec3, 192> vertices;
+                for (const auto& vertex : triangles)
+                {
+                    if (eastl::find(vertices.begin(), vertices.end(), vertex) == vertices.end())
+                    {
+                        vertices.push_back(vertex);
+                    }
+                }
+                return vertices;
+            }();
+
+            points.reserve(hemisphere.size() * 2);
+            for (const auto& vertex : hemisphere)
+            {
+                const auto top = (vertex * radius + JPH::Vec3(0, halfHeight, 0)) * scale;
+                points.push_back(top);
+                if (top.GetY() != 0.0f)
+                {
+                    points.emplace_back(top.GetX(), -top.GetY(), top.GetZ());
+                }
+            }
         }
 
     }  // namespace
@@ -57,7 +90,7 @@ namespace nau::physics::jolt
             }
 
             JPH::ShapeSettings::ShapeResult scaledShape;
-            if (shape->IsValidScale(vec3Scale))
+            if (shape->GetSubType() == JPH::EShapeSubType::Box || shape->IsValidScale(vec3Scale))
             {
                 scaledShape = shape->ScaleShape(vec3Scale);
             }
@@ -82,20 +115,15 @@ namespace nau::physics::jolt
                         hull.mPoints.push_back(JPH::Vec3(x, -cylinder.GetHalfHeight(), z) * vec3Scale);
                     }
                 }
+                else if (shape->GetSubType() == JPH::EShapeSubType::Capsule)
+                {
+                    const auto& capsule = static_cast<const JPH::CapsuleShape&>(*shape);
+                    addCapsuleHullPoints(hull.mPoints, capsule.GetRadius(), capsule.GetHalfHeightOfCylinder(), vec3Scale);
+                }
                 else
                 {
-                    JPH::Shape::GetTrianglesContext context;
-                    shape->GetTrianglesStart(context, JPH::AABox::sBiggest(), JPH::Vec3::sZero(),
-                        JPH::Quat::sIdentity(), JPH::Vec3::sReplicate(1.0f));
-                    constexpr int triangleCount = JPH::Shape::cGetTrianglesMinTrianglesRequested;
-                    JPH::Float3 vertices[triangleCount * 3];
-                    for (int count; (count = shape->GetTrianglesNext(context, triangleCount, vertices)) != 0;)
-                    {
-                        for (int i = 0; i < count * 3; ++i)
-                        {
-                            hull.mPoints.push_back(JPH::Vec3(vertices[i].x, vertices[i].y, vertices[i].z) * vec3Scale);
-                        }
-                    }
+                    const auto& sphere = static_cast<const JPH::SphereShape&>(*shape);
+                    addCapsuleHullPoints(hull.mPoints, sphere.GetRadius(), 0.0f, vec3Scale);
                 }
                 scaledShape = hull.Create();
             }

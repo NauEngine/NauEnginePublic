@@ -492,9 +492,9 @@ namespace UsdTranslator::test
             synchronize();
             EXPECT_EQ(m_factory->shapeCreations, creations);
         }
-        cube.setScale({-2, 3, 4});
+        cube.setScale({-5, 3, 4});
         synchronize();
-        expectBounds("Cube", {2, 3, 4});
+        expectBounds("Cube", {5, 3, 4});
         cube.setScale(math::vec3::one());
         synchronize();
         expectBounds("Cube", {1, 1, 1});
@@ -758,6 +758,13 @@ namespace UsdTranslator::test
         EXPECT_EQ(hit->sceneObjectUid, component("Capsule").getParentObject().getUid());
         // At y = 3, the cap is one unit above its center and z = sqrt(1.5^2 - 1^2).
         EXPECT_NEAR(hit->position.getZ(), 1.118034f, 0.001f);
+
+        component("Capsule").setScale({-2, 1, 2});
+        synchronize();
+        expectBounds("Capsule", {3, 3.5f, 3}, 0, 0.03f);
+        const auto scaledHit = m_physics->getPhysicsWorld()->castRay(roundedEnd);
+        ASSERT_TRUE(scaledHit);
+        EXPECT_NEAR(scaledHit->position.getZ(), 2.f * hit->position.getZ(), 0.06f);
     }
 
     TEST_F(RigidBodySizes, InitiallyInvalidSizeRecoversWithoutSceneReload)
