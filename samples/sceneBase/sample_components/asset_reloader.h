@@ -9,20 +9,22 @@
 namespace nau::sample
 {
     class AssetReloader final : public scene::Component,
-                                public scene::IComponentUpdate,
                                 public scene::IComponentEvents
     {
     public:
-        NAU_OBJECT(AssetReloader, scene::Component, scene::IComponentUpdate, scene::IComponentEvents)
+        NAU_OBJECT(AssetReloader, scene::Component, scene::IComponentEvents)
         NAU_DECLARE_DYNAMIC_OBJECT
         NAU_CLASS_FIELDS(
             CLASS_NAMED_FIELD(m_assetPaths, "assetPaths"))
 
         void setAssetPath(eastl::string_view assetPath);
 
+        ~AssetReloader() override;
+
     private:
-        void updateComponent(float dt) override;
         void onComponentActivated() override;
+        void onComponentDeactivated() override;
+        void drawSection(class SettingsPanel& panel);
 
 
         eastl::vector<eastl::string> m_assetPaths;
