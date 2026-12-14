@@ -8,6 +8,14 @@
 #include "nau/physics/jolt/jolt_physics_material.h"
 #include "nau/physics/jolt/jolt_physics_math.h"
 
+#include <cmath>
+#include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
+#include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
+#include <Jolt/Physics/Collision/Shape/CylinderShape.h>
+#include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
+#include <Jolt/Physics/Collision/Shape/ScaleHelpers.h>
+#include <Jolt/Physics/Collision/Shape/GetTrianglesContext.h>
+
 namespace nau::physics::jolt
 {
     namespace
@@ -22,6 +30,36 @@ namespace nau::physics::jolt
             return eastl::min(eastl::min(JPH::cDefaultConvexRadius, halfHeight), radius);
         }
 
+        void addCapsuleHullPoints(JPH::Array<JPH::Vec3>& points, float radius, float halfHeight, JPH::Vec3Arg scale)
+        {
+            // Reuse Jolt's level-2 cap vertices across scale edits. A sphere has zero cylinder height.
+            static const auto hemisphere = []
+            {
+                JPH::StaticArray<JPH::Vec3, 192> triangles;
+                JPH::GetTrianglesContextVertexList::sCreateHalfUnitSphereTop(triangles, 2);
+                JPH::StaticArray<JPH::Vec3, 192> vertices;
+                for (const auto& vertex : triangles)
+                {
+                    if (eastl::find(vertices.begin(), vertices.end(), vertex) == vertices.end())
+                    {
+                        vertices.push_back(vertex);
+                    }
+                }
+                return vertices;
+            }();
+
+            points.reserve(hemisphere.size() * 2);
+            for (const auto& vertex : hemisphere)
+            {
+                const auto top = (vertex * radius + JPH::Vec3(0, halfHeight, 0)) * scale;
+                points.push_back(top);
+                if (top.GetY() != 0.0f)
+                {
+                    points.emplace_back(top.GetX(), -top.GetY(), top.GetZ());
+                }
+            }
+        }
+
     }  // namespace
 
     JoltCollisionShape::JoltCollisionShape() = default;
@@ -34,22 +72,78 @@ namespace nau::physics::jolt
     JPH::RefConst<JPH::Shape> JoltCollisionShape::getCollisionShape() const
     {
         auto shape = m_collisionShape;
-#if 0
+        if (!shape || (shape->GetSubType() != JPH::EShapeSubType::Sphere &&
+            shape->GetSubType() != JPH::EShapeSubType::Box &&
+            shape->GetSubType() != JPH::EShapeSubType::Capsule &&
+            shape->GetSubType() != JPH::EShapeSubType::Cylinder))
+        {
+            return shape;
+        }
         if (auto scale = m_transform.getScale(); !scale.similar(math::vec3::one()))
         {
-            const JPH::Vec3Arg vec3Scale{scale.getX(), scale.getY(), scale.getZ()};
-            JPH::ShapeSettings::ShapeResult scaledShape = shape->ScaleShape(vec3Scale);
-            NAU_ASSERT(scaledShape.IsValid(), "Fail to scale shape:({})", scaledShape.GetError());
-            if (scaledShape.IsValid())
+            const JPH::Vec3 vec3Scale{scale.getX(), scale.getY(), scale.getZ()};
+            if (!std::isfinite(vec3Scale.GetX()) || !std::isfinite(vec3Scale.GetY()) || !std::isfinite(vec3Scale.GetZ()) ||
+                vec3Scale.GetX() == 0.0f || vec3Scale.GetY() == 0.0f || vec3Scale.GetZ() == 0.0f)
             {
-                shape = scaledShape.Get();
+                NAU_LOG_ERROR("Cannot scale collision shape: scale must be finite and nonzero");
+                return nullptr;
+            }
+
+            JPH::ShapeSettings::ShapeResult scaledShape;
+            if (shape->GetSubType() == JPH::EShapeSubType::Box || shape->IsValidScale(vec3Scale))
+            {
+                scaledShape = shape->ScaleShape(vec3Scale);
             }
             else
             {
-                NAU_LOG_ERROR(scaledShape.GetError());
+                // shortcut: nonuniform curved primitives use a convex approximation; refine it if contact accuracy requires it.
+                const auto& convex = static_cast<const JPH::ConvexShape&>(*shape);
+                JPH::ConvexHullShapeSettings hull;
+                hull.mMaterial = convex.GetMaterial();
+                hull.mDensity = convex.GetDensity();
+                if (shape->GetSubType() == JPH::EShapeSubType::Cylinder)
+                {
+                    const auto& cylinder = static_cast<const JPH::CylinderShape&>(*shape);
+                    constexpr int segments = 32;
+                    hull.mPoints.reserve(segments * 2);
+                    for (int i = 0; i < segments; ++i)
+                    {
+                        const float angle = 2.0f * JPH::JPH_PI * i / segments;
+                        const float x = cylinder.GetRadius() * std::cos(angle);
+                        const float z = cylinder.GetRadius() * std::sin(angle);
+                        hull.mPoints.push_back(JPH::Vec3(x, cylinder.GetHalfHeight(), z) * vec3Scale);
+                        hull.mPoints.push_back(JPH::Vec3(x, -cylinder.GetHalfHeight(), z) * vec3Scale);
+                    }
+                }
+                else if (shape->GetSubType() == JPH::EShapeSubType::Capsule)
+                {
+                    const auto& capsule = static_cast<const JPH::CapsuleShape&>(*shape);
+                    addCapsuleHullPoints(hull.mPoints, capsule.GetRadius(), capsule.GetHalfHeightOfCylinder(), vec3Scale);
+                }
+                else
+                {
+                    const auto& sphere = static_cast<const JPH::SphereShape&>(*shape);
+                    addCapsuleHullPoints(hull.mPoints, sphere.GetRadius(), 0.0f, vec3Scale);
+                }
+                scaledShape = hull.Create();
             }
+            if (scaledShape.HasError())
+            {
+                NAU_LOG_ERROR("Cannot scale collision shape: {}", scaledShape.GetError());
+                return nullptr;
+            }
+            shape = scaledShape.Get();
         }
-#endif
+        if (auto rotation = m_transform.getRotation(); !rotation.similar(math::quat::identity()))
+        {
+            auto rotatedShape = JPH::RotatedTranslatedShapeSettings(JPH::Vec3::sZero(), quatToJolt(rotation), shape).Create();
+            if (rotatedShape.HasError())
+            {
+                NAU_LOG_ERROR("Cannot rotate collision shape: {}", rotatedShape.GetError());
+                return nullptr;
+            }
+            shape = rotatedShape.Get();
+        }
         return shape;
     }
 
