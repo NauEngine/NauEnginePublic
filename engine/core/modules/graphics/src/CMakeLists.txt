@@ -19,6 +19,10 @@ nau_collect_files(Headers
     PREPEND "../"
 )
 
+if(NOT NAU_ENABLE_MGPU)
+    list(FILTER Sources EXCLUDE REGEX "^render_window/mgpu_nodes[.]cpp$")
+endif()
+
 # if (${Platform_Windows})
 #   nau_collect_files(SOURCES
 #     RELATIVE ${CMAKE_CURRENT_SOURCE_DIR}
@@ -68,6 +72,10 @@ target_link_libraries(${TargetName} PUBLIC
     GraphicsAssets
     CoreAssets
 )
+
+if(NAU_ENABLE_MGPU)
+    target_compile_definitions(${TargetName} PRIVATE NAU_ENABLE_MGPU=1)
+endif()
 
 target_compile_definitions(${TargetName} PRIVATE
     NAU_GRAPHICS_BUILD=1

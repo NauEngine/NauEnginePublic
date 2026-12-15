@@ -6,6 +6,9 @@
 
 
 #include "./sample_components/asset_reloader.h"
+#if defined(NAU_ENABLE_MGPU)
+    #include "./sample_components/mgpu_toggle.h"
+#endif
 #include "./sample_components/scene_reloader.h"
 #include "./sample_components/window_maker.h"
 #include "./scene_loaders.h"
@@ -278,6 +281,9 @@ namespace nau::sample
 
             scene_00->getRoot().addComponent<SceneReloader>();
             scene_00->getRoot().addComponent<AssetReloader>();
+#if defined(NAU_ENABLE_MGPU)
+            scene_00->getRoot().addComponent<MgpuToggle>();
+#endif
             scene_00->getRoot().addComponent<DirectionalLightComponent>();
 
             auto& env = scene_00->getRoot().addComponent<EnvironmentComponent>();

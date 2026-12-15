@@ -66,6 +66,10 @@ namespace nau::render
     private:
         void createOutlineNodes();
 
+#if defined(NAU_ENABLE_MGPU)
+        void createMgpuNodes();
+#endif
+
         void queueViewportResize(int32_t width, int32_t height, int framesToWait);
         void resizeResolutions();
 
@@ -123,6 +127,10 @@ namespace nau::render
         GraphNodes m_debugNodes;
 
         GraphNodes m_previewNodes;
+
+#if defined(NAU_ENABLE_MGPU)
+        dabfg::NodeHandle m_mgpuNode;
+#endif
 
         eastl::map<NauRenderStage, GraphNodes&> m_graphStages = {
             {    NauRenderStage::GBufferStage,     m_gBufferNodes},

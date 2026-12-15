@@ -7,6 +7,10 @@ nau_collect_files(Sources
     EXCLUDE "^tests/"
 )
 
+if(NOT NAU_ENABLE_MGPU)
+  list(FILTER Sources EXCLUDE REGEX "^sample_components/mgpu_toggle[.](cpp|h)$")
+endif()
+
 add_executable(${TargetName}
     ${Sources}
 )
@@ -18,6 +22,11 @@ target_link_libraries(${TargetName} PRIVATE
     Graphics
     VFX
 )
+
+if(NAU_ENABLE_MGPU)
+  target_link_libraries(${TargetName} PRIVATE MgpuPlasmaSample)
+  target_compile_definitions(${TargetName} PRIVATE NAU_ENABLE_MGPU=1)
+endif()
 
 target_precompile_headers(${TargetName} PRIVATE pch.h)
 target_include_directories(${TargetName} PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/content/shaders/include)
