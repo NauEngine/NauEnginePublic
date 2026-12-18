@@ -32,8 +32,9 @@ using namespace PXR_NS;
 
 namespace UsdTranslator
 {
-    PhysicsRigidBodyAdapter::PhysicsRigidBodyAdapter(PXR_NS::UsdPrim prim) :
-        IPrimAdapter(prim)
+    PhysicsRigidBodyAdapter::PhysicsRigidBodyAdapter(UsdPrim prim, UsdAttribute modelAttr) :
+        IPrimAdapter(prim),
+        m_modelAttr(modelAttr)
     {
     }
 
@@ -50,40 +51,64 @@ namespace UsdTranslator
             co_return;
         }
 
-        UsdGeomXformCache cache;
-        bool resetsXformStack = false;
-        auto localTransform = cache.GetLocalTransformation(getPrim(), &resetsXformStack);
-        const math::vec3 scale{float(localTransform.GetRow3(0).GetLength()),
-            float(localTransform.GetRow3(1).GetLength()), float(localTransform.GetRow3(2).GetLength())};
-        auto rotation = m_component ? m_component->getRotation() : math::quat::identity();
-        if (localTransform.Orthonormalize(false))
+        if (!m_modelAttr)
         {
-            // Primitive colliders are symmetric under a local axis reflection.
-            if (localTransform.GetDeterminant3() < 0.0)
+            UsdGeomXformCache cache;
+            bool resetsXformStack = false;
+            auto localTransform = cache.GetLocalTransformation(getPrim(), &resetsXformStack);
+            const math::vec3 scale{float(localTransform.GetRow3(0).GetLength()),
+                float(localTransform.GetRow3(1).GetLength()), float(localTransform.GetRow3(2).GetLength())};
+            auto rotation = m_component ? m_component->getRotation() : math::quat::identity();
+            if (localTransform.Orthonormalize(false))
             {
-                localTransform.SetRow3(0, -localTransform.GetRow3(0));
+                // Primitive colliders are symmetric under a local axis reflection.
+                if (localTransform.GetDeterminant3() < 0.0)
+                {
+                    localTransform.SetRow3(0, -localTransform.GetRow3(0));
+                }
+                const auto usdRotation = localTransform.ExtractRotationQuat();
+                const auto xyz = usdRotation.GetImaginary();
+                rotation = {float(xyz[0]), float(xyz[1]), float(xyz[2]), float(usdRotation.GetReal())};
             }
-            const auto usdRotation = localTransform.ExtractRotationQuat();
-            const auto xyz = usdRotation.GetImaginary();
-            rotation = {float(xyz[0]), float(xyz[1]), float(xyz[2]), float(usdRotation.GetReal())};
+
+            if (!m_component)
+            {
+                m_component = m_obj->addComponent<RigidBodyComponent>([this, scale, rotation](RigidBodyComponent& component)
+                {
+                    initializeRigidBodyComponent(component);
+                    component.setScale(scale);
+                    component.setRotation(rotation);
+                    updateRigidBodyComponent(component);
+                });
+            }
+            else
+            {
+                m_component->setScale(scale);
+                m_component->setRotation(rotation);
+                updateRigidBodyComponent(*m_component);
+            }
+            co_return;
         }
 
-        if (!m_component)
+        SdfAssetPath model;
+        m_modelAttr.Get(&model);
+        if (m_component && model.GetAssetPath() == m_modelPath)
         {
-            m_component = m_obj->addComponent<RigidBodyComponent>([this, scale, rotation](RigidBodyComponent& component)
-            {
-                preInitRigidBodyComponent(component);
-                fillRigidBodyComponent(component);
-                component.setScale(scale);
-                component.setRotation(rotation);
-                updateRigidBodyComponent(component);
-            });
+            co_return;
         }
-        else
+        if (m_component)
         {
-            m_component->setScale(scale);
-            m_component->setRotation(rotation);
-            updateRigidBodyComponent(*m_component);
+            m_obj->removeComponent(m_component);
+            m_component = nullptr;
+        }
+        m_modelPath = model.GetAssetPath();
+        if (AssetPath meshPath = getMeshAsset(m_modelPath))
+        {
+            m_component = co_await m_obj->addComponentAsync<RigidBodyComponent>([this, meshPath](RigidBodyComponent& component)
+            {
+                initializeRigidBodyComponent(component);
+                component.setMeshCollision(meshPath);
+            });
         }
     }
 
@@ -112,7 +137,7 @@ namespace UsdTranslator
         m_obj = nullptr;
     }
 
-    void PhysicsRigidBodyAdapter::preInitRigidBodyComponent(nau::physics::RigidBodyComponent& component) const
+    void PhysicsRigidBodyAdapter::initializeRigidBodyComponent(nau::physics::RigidBodyComponent& component) const
     {
         using namespace nau::physics;
 
@@ -153,26 +178,29 @@ namespace UsdTranslator
         pxBody.GetPhysicsCollisionChannelAttr().Get(&channel);
         component.setCollisionChannel(static_cast<CollisionChannel>(channel));
 
+        fillRigidBodyComponent(component);
     }
 
-    nau::AssetPath PhysicsRigidBodyAdapter::getMeshAsset(const PXR_NS::SdfAssetPath& sdfPath)
+    AssetPath PhysicsRigidBodyAdapter::getMeshAsset(const std::string& modelPath)
     {
-        static const std::string_view scheme = "uid";
-
-        std::string assetPath = sdfPath.GetAssetPath();
-        if (assetPath.empty())
+        if (modelPath.empty())
         {
             return {};
         }
 
-        if (assetPath.starts_with(scheme))
+        Uid uid;
+        if (modelPath.starts_with("uid:"))
         {
-            const auto uuid = assetPath.substr(scheme.size() + 1);
-            return nau::AssetPath(scheme.data(), uuid.c_str(), "mesh/0");
+            if (!parse(std::string_view(modelPath).substr(4), uid))
+            {
+                return {};
+            }
         }
-
-        const auto uuid = nau::getServiceProvider().get<nau::IAssetDB>().getUidFromNausdPath(assetPath.c_str());
-        return nau::AssetPath(scheme.data(), toString(uuid).c_str(), "mesh/0");
+        else
+        {
+            uid = getServiceProvider().get<IAssetDB>().getUidFromNausdPath(modelPath.c_str());
+        }
+        return uid ? AssetPath("uid", toString(uid).c_str(), "mesh/0") : AssetPath{};
     }
 
     nau::physics::IPhysicsMaterial::Ptr PhysicsRigidBodyAdapter::createMaterial(const PXR_NS::UsdPrim& prim)

@@ -58,11 +58,21 @@ namespace nau::physics::jolt
 
     ICollisionShape::Ptr JoltPhysicsCollisionShapesFactory::createMeshCollisionFromAsset(nau::Ptr<physics::TriMeshAssetView> asset) const
     {
-        return eastl::make_unique<JoltMeshCollision>(std::move(asset));
+        auto collision = eastl::make_unique<JoltMeshCollision>(std::move(asset));
+        if (!collision->getCollisionShape())
+        {
+            return nullptr;
+        }
+        return collision;
     }
 
     ICollisionShape::Ptr JoltPhysicsCollisionShapesFactory::createConvexHullCollisionFromAsset(nau::Ptr<physics::ConvexHullAssetView> asset) const
     {
-        return eastl::make_unique<JoltConvexHullCollision>(std::move(asset));
+        auto collision = eastl::make_unique<JoltConvexHullCollision>(std::move(asset));
+        if (!collision->getCollisionShape())
+        {
+            return nullptr;
+        }
+        return collision;
     }
 }  // namespace nau::physics::jolt

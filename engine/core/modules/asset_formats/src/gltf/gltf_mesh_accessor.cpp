@@ -213,7 +213,12 @@ namespace nau
             {
                 NAU_ASSERT(outputDesc.outputBufferSize == binAccessor->size);
 
-                io::copyFromStream(outputDesc.outputBuffer, outputDesc.outputBufferSize, *reader).ignore();
+                const auto bytesRead = io::copyFromStream(outputDesc.outputBuffer, outputDesc.outputBufferSize, *reader);
+                NauCheckResult(bytesRead);
+                if (*bytesRead != outputDesc.outputBufferSize)
+                {
+                    return NauMakeError("Incomplete glTF vertex data");
+                }
             }
             else
             {
@@ -257,45 +262,48 @@ namespace nau
 
     Result<> GltfMeshAssetAccessor::copyIndices(void* outputBuffer, size_t outputBufferSize, ElementFormat outputIndexFormat) const
     {
-        const ElementFormatFlag supportedIndexFormats = getSupportedIndexTypes();
-        NAU_ASSERT(supportedIndexFormats.has(m_meshDescription.indexFormat));
-
-        auto& binaryAccessor = m_binaryAccessors.front();
-
-        auto stream = binaryAccessor.file->createStream(io::AccessMode::Read);
-        stream->setPosition(io::OffsetOrigin::Begin, binaryAccessor.offset);
-
-        auto* reader = stream->as<io::IStreamReader*>();
-        NAU_ASSERT(reader);
-
-        NAU_ASSERT(outputIndexFormat == ElementFormat::Uint16); // todo: NAU-1797 Fully support 32 bit indices up to drawing stage
-
-        const size_t expectedBufferLength = formatByteSize(m_meshDescription.indexFormat) * m_meshDescription.indexCount;
-
-        NAU_ASSERT(binaryAccessor.size <= expectedBufferLength);
-
-        if (m_meshDescription.indexFormat == outputIndexFormat)
+        const size_t count = m_meshDescription.indexCount;
+        if (count == 0)
         {
-            io::copyFromStream(outputBuffer, outputBufferSize, *reader).ignore();
+            return ResultSuccess;
         }
-        else if (m_meshDescription.indexFormat == ElementFormat::Uint32)
+
+        const ElementFormat inputFormat = m_meshDescription.indexFormat;
+        if (!getSupportedIndexTypes().has(inputFormat) ||
+            (outputIndexFormat != inputFormat && outputIndexFormat != ElementFormat::Uint16))
         {
-            std::vector<uint32_t> tmpU32;
-            tmpU32.resize(binaryAccessor.size);
+            return NauMakeError("Unsupported glTF index conversion");
+        }
 
-            io::copyFromStream(tmpU32.data(), binaryAccessor.size, *reader).ignore();
+        const auto& accessor = m_binaryAccessors.front();
+        const size_t inputBytes = formatByteSize(inputFormat) * count;
+        if (!outputBuffer || outputBufferSize < formatByteSize(outputIndexFormat) * count || accessor.size < inputBytes)
+        {
+            return NauMakeError("Invalid glTF index buffer size");
+        }
 
-            uint16_t* buf = reinterpret_cast<uint16_t*>(outputBuffer);
-            for (size_t i = 0; i < tmpU32.size(); ++i)
+        auto stream = accessor.file->createStream(io::AccessMode::Read);
+        stream->setPosition(io::OffsetOrigin::Begin, accessor.offset);
+        auto& reader = stream->as<io::IStreamReader&>();
+        std::vector<uint32_t> wideIndices;
+        if (inputFormat != outputIndexFormat)
+        {
+            wideIndices.resize(count);
+        }
+        const auto bytesRead = io::copyFromStream(wideIndices.empty() ? outputBuffer : wideIndices.data(), inputBytes, reader);
+        NauCheckResult(bytesRead);
+        if (*bytesRead != inputBytes)
+        {
+            return NauMakeError("Incomplete glTF index data");
+        }
+        if (!wideIndices.empty())
+        {
+            auto* indices = static_cast<uint16_t*>(outputBuffer);
+            for (size_t i = 0; i < count; ++i)
             {
-                buf[i] = static_cast<uint16_t>(tmpU32[i]);
+                indices[i] = static_cast<uint16_t>(wideIndices[i]);
             }
         }
-        else
-        {
-            NAU_ASSERT(false);
-        }
-
         return ResultSuccess;
     }
 }  // namespace nau

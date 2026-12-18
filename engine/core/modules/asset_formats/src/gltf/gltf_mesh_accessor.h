@@ -39,7 +39,7 @@ namespace nau
             io::IFile::Ptr file;
         };
 
-        MeshDescription m_meshDescription;
+        MeshDescription m_meshDescription{};
         eastl::vector<VertAttribDescription> m_vertAttributes;
         eastl::vector<BinaryAccessor> m_binaryAccessors;
     };

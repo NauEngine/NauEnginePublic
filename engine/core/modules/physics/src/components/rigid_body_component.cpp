@@ -68,7 +68,8 @@ namespace nau::physics
 
     MotionType RigidBodyComponent::getMotionType() const
     {
-        return m_motionType;
+        // Older scenes can specify a moving body for a triangle mesh.
+        return m_meshCollisionAsset && !m_useConvexHullForCollision ? MotionType::Static : m_motionType;
     }
 
     void RigidBodyComponent::setMass(TFloat mass)

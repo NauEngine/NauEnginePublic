@@ -20,13 +20,13 @@ namespace nau
         bool failed() const;
 
     private:
-        BuildResult compileSources();
+        BuildResult compileSources(const std::filesystem::path& projectPath, const std::filesystem::path& buildPath);
         BuildResult compileAssets();
-        BuildResult createPackage();
+        BuildResult createPackage(const std::filesystem::path& projectPath, const std::filesystem::path& targetDestination);
 
         void fail(const std::string& msg, BuildResult reason);
         void success();
-        bool copyBinaries(const std::filesystem::path& buildPath, const std::filesystem::path& cMakeFiles);
+        bool copyBinaries(const std::filesystem::path& projectPath, const std::filesystem::path& buildPath);
 
         BuildResult runProcess(std::string makeArgs);
 

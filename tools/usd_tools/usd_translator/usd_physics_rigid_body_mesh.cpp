@@ -14,7 +14,7 @@ namespace UsdTranslator
     }
 
     PhysicsRigidMeshAdapter::PhysicsRigidMeshAdapter(PXR_NS::UsdPrim prim)
-        : PhysicsRigidBodyAdapter(prim)
+        : PhysicsRigidBodyAdapter(prim, PXR_NS::PhysicsRigidBodyMesh(prim).GetModelMeshAttr())
     {}
 
     std::string_view PhysicsRigidMeshAdapter::getType() const
@@ -24,11 +24,7 @@ namespace UsdTranslator
 
     void PhysicsRigidMeshAdapter::fillRigidBodyComponent(nau::physics::RigidBodyComponent& component) const
     {
-        PXR_NS::PhysicsRigidBodyMesh meshBody{getPrim()};
-        PXR_NS::SdfAssetPath sdfPath;
-        meshBody.GetModelMeshAttr().Get(&sdfPath);
-
-        component.setMeshCollision(getMeshAsset(sdfPath));
+        component.setMotionType(nau::physics::MotionType::Static);
         component.setUseConvexHullForCollision(false);
     }
 

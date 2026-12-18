@@ -140,8 +140,10 @@ namespace UsdTranslator::test
             {
                 diag::setDeviceError(eastl::make_unique<TestDeviceError>());
                 // PhysicsService is intentionally not started. Its production
-                // PhysicsWorldState is advanced synchronously by this fixture.
-                NauCheckResult(loadModulesList(NAU_MODULES_LIST));
+                // PhysicsWorldState is advanced synchronously by this fixture,
+                // so omit the Physics module even though NAU_MODULES_LIST includes
+                // it for test_mesh_colliders.
+                NauCheckResult(loadModulesList("CoreScene,CoreAssets,CoreAssetFormats,PhysicsJolt"));
                 getServiceProvider().addClass<RigidBodyComponent>();
                 getServiceProvider().addService(eastl::make_unique<NullDebugRenderer>());
                 const auto factories = getServiceProvider().findClasses<ICollisionShapesFactory>();

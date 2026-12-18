@@ -49,7 +49,7 @@ namespace nau
             fs.deleteFile(lockfilePath);
         }
 
-        std::filesystem::path configPath = std::filesystem::path(path) / fs.findFirst(projectPath, FileSystemExtensions::g_configExtension);
+        const auto configPath = std::filesystem::u8path(fs.findFirst(projectPath, FileSystemExtensions::g_configExtension));
         LOG_FASSERT(!fs.exist(configPath), "Project config not found!");
 
         std::stringstream ss;

@@ -27,8 +27,14 @@ namespace nau
         {
             bool isDirty(const std::string& path, const std::time_t& lastModified)
             {
-                const std::time_t modTime = std::filesystem::last_write_time(path).time_since_epoch().count();
+                const std::time_t modTime = std::filesystem::last_write_time(std::filesystem::u8path(path)).time_since_epoch().count();
                 return lastModified != modTime;
+            }
+
+            std::string genericPathToUtf8(const std::filesystem::path& path)
+            {
+                const auto utf8 = path.generic_u8string();
+                return {reinterpret_cast<const char*>(utf8.data()), utf8.size()};
             }
 
         } // namespace
@@ -56,24 +62,25 @@ namespace nau
                 return NauMakeError("Prim {} is not a mesh!", extraInfo->meshSource);
             }
 
-            auto relativeSource = utils::getContentRelativePath(metaInfo.assetPath, projectRootPath);
-            const auto relativeMeta = utils::getContentRelativePath(stage->GetRootLayer()->GetRealPath(), projectRootPath);
+            const auto projectRoot = std::filesystem::u8path(projectRootPath);
+            const auto assetPath = std::filesystem::u8path(metaInfo.assetPath);
+            auto relativeSource = utils::getContentRelativePath(assetPath, projectRoot);
+            const auto relativeMeta = utils::getContentRelativePath(std::filesystem::u8path(stage->GetRootLayer()->GetRealPath()), projectRoot);
             if (relativeSource.empty() || relativeMeta.empty())
             {
                 return NauMakeError("Cannot resolve source and meta paths for mesh {} relative to project content", metaInfo.assetPath);
             }
 
             const auto dbMeta = dbManager.get(metaInfo.uid);
-            const std::string sourcePath = std::format("{}+[{}]", relativeSource.replace_extension().generic_string(), primToCompile.GetName().GetString());
-            const auto assetPath = std::filesystem::path(metaInfo.assetPath);
-            const std::string nausdPath = relativeMeta.generic_string();
+            const std::string sourcePath = std::format("{}+[{}]", genericPathToUtf8(relativeSource.replace_extension()), primToCompile.GetName().GetString());
+            const std::string nausdPath = genericPathToUtf8(relativeMeta);
 
             if (!dbMeta.isError() && dbManager.compiled(metaInfo.uid)
                 && !isDirty(metaInfo.assetPath, dbMeta->lastModified))
             {
                 if (dbMeta->sourcePath != sourcePath.c_str()
-                    || std::filesystem::path(dbMeta->nausdPath.c_str()).lexically_normal()
-                        != std::filesystem::path(nausdPath).lexically_normal())
+                    || std::filesystem::u8path(dbMeta->nausdPath.c_str()).lexically_normal()
+                        != std::filesystem::u8path(nausdPath).lexically_normal())
                 {
                     auto updatedMeta = *dbMeta;
                     updatedMeta.sourcePath = sourcePath.c_str();
@@ -84,8 +91,8 @@ namespace nau
                 return NauMakeError("Skipping compilation, asset's {} prim {} is not dirty!", metaInfo.assetPath, primToCompile.GetName().GetString());
             }
 
-            const std::filesystem::path basePath = std::filesystem::path(outputPath) / std::to_string(folderIndex);
-            std::string output = (basePath / toString(metaInfo.uid)).string() + ".gltf";
+            const std::filesystem::path basePath = std::filesystem::u8path(outputPath) / std::to_string(folderIndex);
+            std::string output = pathToUtf8((basePath / toString(metaInfo.uid))) + ".gltf";
 
             if (!std::filesystem::exists(basePath))
             {
@@ -114,7 +121,7 @@ namespace nau
             composedMeshMeta.sourcePath = sourcePath.c_str();
             composedMeshMeta.nausdPath = nausdPath.c_str();
             composedMeshMeta.dirty = false;
-            composedMeshMeta.lastModified = std::filesystem::last_write_time(metaInfo.assetPath).time_since_epoch().count();
+            composedMeshMeta.lastModified = std::filesystem::last_write_time(std::filesystem::u8path(metaInfo.assetPath)).time_since_epoch().count();
 
             LOG_INFO("Saved model {}", output);
 

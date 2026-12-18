@@ -87,7 +87,7 @@ namespace nau
         create_directories(destination);
         for (const auto& entry : recursive_directory_iterator(source))
         {
-            if (std::find(extensionsBlacklist.begin(), extensionsBlacklist.end(), entry.path().extension().string()) != extensionsBlacklist.end()) continue;
+            if (std::find(extensionsBlacklist.begin(), extensionsBlacklist.end(), pathToUtf8(entry.path().extension())) != extensionsBlacklist.end()) continue;
             if (entry.is_directory()) create_directories(destination / relative(entry.path(), source));
             else if (entry.is_regular_file())
             {
@@ -107,7 +107,7 @@ namespace nau
             create_directories(target.parent_path());
             std::ifstream input(file, std::ios::binary);
             std::ofstream output(target, std::ios::binary | std::ios::trunc);
-            if (!input || !output) throw std::runtime_error("Could not open file for build copy: " + file.string());
+            if (!input || !output) throw std::runtime_error("Could not open file for build copy: " + pathToUtf8(file));
             while (input)
             {
                 input.read(buffer.data(), buffer.size());
@@ -115,14 +115,14 @@ namespace nau
                 if (count > 0)
                 {
                     output.write(buffer.data(), count);
-                    if (!output) throw std::runtime_error("Could not write build copy: " + target.string());
+                    if (!output) throw std::runtime_error("Could not write build copy: " + pathToUtf8(target));
                     if (bytes) completed += count;
                     build_progress::report(stage, completed, total, bytes ? "bytes" : "files", build_progress::utf8(relativePath));
                 }
             }
-            if (!input.eof()) throw std::runtime_error("Could not read build copy: " + file.string());
+            if (!input.eof()) throw std::runtime_error("Could not read build copy: " + pathToUtf8(file));
             output.close();
-            if (!output) throw std::runtime_error("Could not finish build copy: " + target.string());
+            if (!output) throw std::runtime_error("Could not finish build copy: " + pathToUtf8(target));
             permissions(target, status(file).permissions());
             if (!bytes) ++completed;
             build_progress::report(stage, completed, total, bytes ? "bytes" : "files", build_progress::utf8(relativePath));
@@ -151,7 +151,7 @@ namespace nau
         m_buildConfig = std::make_unique<BuildConfig>(config);
         m_failed = false;
 
-        const std::filesystem::path pathToProject = std::filesystem::path(m_buildConfig->projectPath);
+        const auto pathToProject = std::filesystem::u8path(config.projectPath);
 
         NAU_ASSERT(std::filesystem::exists(pathToProject), "Project path does not exist {}", config.projectPath);
         NAU_ASSERT(nau::util::validateEnvironment(), "Invalid environment!");
@@ -172,7 +172,7 @@ namespace nau
             NAU_ERROR("Project path does not exist or is empty {}", m_buildConfig->projectPath);
         }
 
-        const std::filesystem::path targetDestination = std::filesystem::path(m_buildConfig->targetDestination);
+        const auto targetDestination = std::filesystem::u8path(config.targetDestination);
 
         if (pathToProject.compare(targetDestination) == 0)
         {
@@ -183,12 +183,13 @@ namespace nau
 
         NAU_PROGRESS_LOG(10);
 
+        const auto buildPath = targetDestination / "bin";
         if (config.compileSources)
         {
             LOG_INFO("Compile project sources at path {}", m_buildConfig->projectPath);
 
             {
-                auto result = compileSources();
+                auto result = compileSources(pathToProject, buildPath);
 
                 if (result != BuildResult::Success)
                 {
@@ -200,9 +201,6 @@ namespace nau
         {
             LOG_INFO("Copying project binaries at path {}", m_buildConfig->projectPath);
 
-            const std::filesystem::path buildPath = std::filesystem::path(m_buildConfig->targetDestination) / "bin";
-            const std::filesystem::path cmakeFiles = std::filesystem::path(m_buildConfig->projectPath) / "build";
-
             if (!fs.exist(buildPath))
             {
                 std::error_code err;
@@ -211,13 +209,13 @@ namespace nau
 
                 if (err)
                 {
-                    LOG_ERROR("Could not create firectory {}!", buildPath.string());
+                    LOG_ERROR("Could not create directory {}!", pathToUtf8(buildPath));
                 }
             }
 
-            if (!copyBinaries(buildPath, cmakeFiles))
+            if (!copyBinaries(pathToProject, buildPath))
             {
-                NAU_ERROR("Could not copy binaries from {}!", buildPath.string());
+                NAU_ERROR("Could not copy binaries from {}!", pathToUtf8(buildPath));
             }
         }
         else
@@ -248,7 +246,7 @@ namespace nau
         LOG_INFO("Create package at path {}", m_buildConfig->projectPath);
 
         {
-            auto result = createPackage();
+            auto result = createPackage(pathToProject, targetDestination);
 
             if (result != BuildResult::Success)
             {
@@ -261,12 +259,12 @@ namespace nau
 
         LOG_INFO("Copying resources...");
 
-        const std::filesystem::path resourcesContentPath = std::filesystem::path(m_buildConfig->projectPath) /* getAssetsSubfolderDefaultName() */ / "resources";
-        const std::filesystem::path resourcesTargetDir = std::filesystem::path(m_buildConfig->targetDestination) / "resources";
+        const auto resourcesContentPath = pathToProject / "resources";
+        const auto resourcesTargetDir = targetDestination / "resources";
 
         if (!fs.exist(resourcesContentPath))
         {
-            LOG_WARN("Could not find resources folder {}", resourcesContentPath.string());
+            LOG_WARN("Could not find resources folder {}", pathToUtf8(resourcesContentPath));
         }
         else
         {
@@ -275,28 +273,28 @@ namespace nau
 
             if (err)
             {
-                NAU_ERROR("Could not create resources folder {}", resourcesTargetDir.string());
+                NAU_ERROR("Could not create resources folder {}", pathToUtf8(resourcesTargetDir));
             }
             else
             {
                 copyDirectory(resourcesContentPath, resourcesTargetDir, {".nausd"}, "copy-resources");
 
-                NAU_LOG("Resources copied to {}", resourcesTargetDir.string());
+                NAU_LOG("Resources copied to {}", pathToUtf8(resourcesTargetDir));
             }
         }
 
         LOG_INFO("Copying config...");
 
-        const std::filesystem::path configPath = std::filesystem::path(m_buildConfig->targetDestination) / "config";
-        const std::filesystem::path sourceConfigPath = std::filesystem::path(m_buildConfig->projectPath) / "config";
+        const auto configPath = targetDestination / "config";
+        const auto sourceConfigPath = pathToProject / "config";
 
         if (!fs.exist(sourceConfigPath))
         {
-            NAU_ERROR("Could not find config folder {}", configPath.string());
+            NAU_ERROR("Could not find config folder {}", pathToUtf8(sourceConfigPath));
         }
 
         NAU_CHECK_IS_CANCELLED
-        LOG_INFO("Creating config files {}", configPath.string());
+        LOG_INFO("Creating config files {}", pathToUtf8(configPath));
 
         {
             std::error_code err;
@@ -304,7 +302,7 @@ namespace nau
 
             if (err)
             {
-                NAU_ERROR("Could not create config folder {}", configPath.string());
+                NAU_ERROR("Could not create config folder {}", pathToUtf8(configPath));
             }
             else
             {
@@ -354,14 +352,20 @@ namespace nau
         m_buildConfig = std::make_unique<BuildConfig>(config);
         m_failed = false;
 
-        NAU_VERIFY(std::filesystem::exists(m_buildConfig->projectPath), "Project path is empty!");
+        const auto projectPath = std::filesystem::u8path(m_buildConfig->projectPath);
+        std::error_code error;
+        if (!std::filesystem::is_directory(projectPath, error))
+        {
+            fail("Project directory does not exist: " + m_buildConfig->projectPath, BuildResult::Failed);
+            return false;
+        }
 
-        const std::filesystem::path cmakeFiles = std::filesystem::path(m_buildConfig->projectPath) / "build";
-        const std::filesystem::path buildPath = std::filesystem::path(m_buildConfig->projectPath) / "bin";
+        const std::filesystem::path cmakeFiles = projectPath / "build";
+        const std::filesystem::path buildPath = projectPath / "bin";
 
         {
             build_progress::report("configure");
-            auto result = runProcess(std::format("cmake -B\"{}\" -S\"{}\" --preset {} -DCMAKE_INSTALL_PREFIX={} -DNAU_CORE_TOOLS=OFF -DNAU_PACKAGE_BUILD=ON -DNAU_CORE_TESTS=OFF -DNAU_CORE_SAMPLES=OFF -DNAU_FORCE_ENABLE_SHADER_COMPILER_TOOL=ON", cmakeFiles.string(), m_buildConfig->projectPath, m_buildConfig->preset, buildPath.string()));
+            auto result = runProcess(std::format("cmake -B\"{}\" -S\"{}\" --preset {} -DCMAKE_INSTALL_PREFIX=\"{}\" -DNAU_CORE_TOOLS=OFF -DNAU_PACKAGE_BUILD=ON -DNAU_CORE_TESTS=OFF -DNAU_CORE_SAMPLES=OFF -DNAU_FORCE_ENABLE_SHADER_COMPILER_TOOL=ON", pathToUtf8(cmakeFiles), m_buildConfig->projectPath, m_buildConfig->preset, pathToUtf8(buildPath)));
 
             if (result != BuildResult::Success)
             {
@@ -369,12 +373,12 @@ namespace nau
                 return false;
             }
 
-            LOG_INFO("Solution file generated at path {}", cmakeFiles.string());
+            LOG_INFO("Solution file generated at path {}", pathToUtf8(cmakeFiles));
         }
 
         {
             build_progress::report("compile-sources");
-            auto result = runProcess(std::format("cmake --build \"{}\" --config {}", cmakeFiles.string(), m_buildConfig->buildConfiguration));
+            auto result = runProcess(std::format("cmake --build \"{}\" --config {}", pathToUtf8(cmakeFiles), m_buildConfig->buildConfiguration));
 
             if (result != BuildResult::Success)
             {
@@ -382,7 +386,7 @@ namespace nau
                 return false;
             }
 
-            LOG_INFO("Project built at path {}", cmakeFiles.string());
+            LOG_INFO("Project built at path {}", pathToUtf8(cmakeFiles));
         }
 
         // Reuturn code
@@ -391,12 +395,11 @@ namespace nau
         return true;
     }
 
-    BuildResult BuildTool::compileSources()
+    BuildResult BuildTool::compileSources(const std::filesystem::path& projectPath, const std::filesystem::path& buildPath)
     {
-        const std::filesystem::path buildPath = std::filesystem::path(m_buildConfig->targetDestination) / "bin";
-        const std::filesystem::path cmakeFiles = std::filesystem::path(m_buildConfig->projectPath) / "build";
+        const auto cmakeFiles = projectPath / "build";
 
-        LOG_INFO("Generating solution file at path {}", buildPath.string());
+        LOG_INFO("Generating solution file at path {}", pathToUtf8(buildPath));
 
         FileSystem fs;
 
@@ -417,7 +420,7 @@ namespace nau
 
         {
             build_progress::report("configure");
-            auto result = runProcess(std::format("cmake -B\"{}\" -S\"{}\" --preset {} -DCMAKE_INSTALL_PREFIX={} -DNAU_CORE_TOOLS=OFF -DNAU_PACKAGE_BUILD=ON -DNAU_CORE_TESTS=OFF -DNAU_CORE_SAMPLES=OFF -DNAU_FORCE_ENABLE_SHADER_COMPILER_TOOL=ON", cmakeFiles.string(), m_buildConfig->projectPath, m_buildConfig->preset, buildPath.string()));
+            auto result = runProcess(std::format("cmake -B\"{}\" -S\"{}\" --preset {} -DCMAKE_INSTALL_PREFIX=\"{}\" -DNAU_CORE_TOOLS=OFF -DNAU_PACKAGE_BUILD=ON -DNAU_CORE_TESTS=OFF -DNAU_CORE_SAMPLES=OFF -DNAU_FORCE_ENABLE_SHADER_COMPILER_TOOL=ON", pathToUtf8(cmakeFiles), m_buildConfig->projectPath, m_buildConfig->preset, pathToUtf8(buildPath)));
 
             if (result != BuildResult::Success)
             {
@@ -425,12 +428,12 @@ namespace nau
                 return result;
             }
 
-            LOG_INFO("Solution file generated at path {}", cmakeFiles.string());
+            LOG_INFO("Solution file generated at path {}", pathToUtf8(cmakeFiles));
         }
 
         {
             build_progress::report("compile-sources");
-            auto result = runProcess(std::format("cmake --build \"{}\" --config {}", cmakeFiles.string(), m_buildConfig->buildConfiguration));
+            auto result = runProcess(std::format("cmake --build \"{}\" --config {}", pathToUtf8(cmakeFiles), m_buildConfig->buildConfiguration));
 
             if (result != BuildResult::Success)
             {
@@ -438,12 +441,12 @@ namespace nau
                 return result;
             }
 
-            LOG_INFO("Project built at path {}", cmakeFiles.string());
+            LOG_INFO("Project built at path {}", pathToUtf8(cmakeFiles));
         }
 
-        if (!copyBinaries(buildPath, cmakeFiles))
+        if (!copyBinaries(projectPath, buildPath))
         {
-            LOG_ERROR("Could not copy binaries from {}!", buildPath.string());
+            LOG_ERROR("Could not copy binaries from {}!", pathToUtf8(buildPath));
             return BuildResult::Failed;
         }
 
@@ -473,7 +476,7 @@ namespace nau
         return BuildResult::Success;
     }
 
-    BuildResult BuildTool::createPackage()
+    BuildResult BuildTool::createPackage(const std::filesystem::path& projectPath, const std::filesystem::path& targetDestination)
     {
         FileSystem fs;
         PackBuildOptions options;
@@ -485,13 +488,13 @@ namespace nau
 
         eastl::vector<PackInputFileData> packData;
 
-        std::filesystem::path assetDbPath = std::filesystem::path(m_buildConfig->projectPath) / getAssetsDBfolderName();
-        std::filesystem::path assetsPackPath = std::filesystem::path(m_buildConfig->targetDestination) / getAssetsSubfolderDefaultName();
+        const auto assetDbPath = projectPath / getAssetsDBfolderName();
+        const auto assetsPackPath = targetDestination / getAssetsSubfolderDefaultName();
 
-        NAU_VERIFY(fs.exist(assetDbPath), "Could not find asset database at path {}", assetDbPath.string());
+        NAU_VERIFY(fs.exist(assetDbPath), "Could not find asset database at path {}", pathToUtf8(assetDbPath));
 
         AssetDatabaseManager& db = AssetDatabaseManager::instance();
-        NAU_VERIFY(db.load(assetDbPath.string()), "Could not load asset database at path {}", assetDbPath.string());
+        NAU_VERIFY(db.load(pathToUtf8(assetDbPath)), "Could not load asset database at path {}", pathToUtf8(assetDbPath));
 
         auto& assets = db.assets();
 
@@ -524,8 +527,9 @@ namespace nau
             PackInputFileData& data = packData.emplace_back();
 
             const std::string uid = toString(metafile.uid);
-            const std::filesystem::path folderPath = assetDbPath / std::filesystem::path(metafile.dbPath.c_str()).parent_path();
-            const std::string compiledExtension = std::filesystem::path(metafile.dbPath.c_str()).extension().string();
+            const auto dbPath = std::filesystem::u8path(metafile.dbPath.c_str());
+            const auto folderPath = assetDbPath / dbPath.parent_path();
+            const auto compiledExtension = pathToUtf8(dbPath.extension());
 
             if (compiledExtension.empty())
             {
@@ -563,14 +567,13 @@ namespace nau
                 const std::string fileName = subFiles[j].name;
                 const std::string fileExt = subFiles[j].extension;
 
-                // substr from last / to end
-                const std::string parentPath = std::filesystem::path(subFiles[j].path).parent_path().string();
-                const std::string parentIndex = parentPath.substr(parentPath.find_last_of("/"), std::string::npos);
-                const std::string subfileRelativePath = std::format("project/assets_database{}/{}{}", parentIndex, fileName, fileExt);
+                const auto parentPath = std::filesystem::u8path(subFiles[j].path).parent_path();
+                const auto parentIndex = pathToUtf8(parentPath.filename());
+                const std::string subfileRelativePath = std::format("project/assets_database/{}/{}{}", parentIndex, fileName, fileExt);
 
-                subFileData.filePathInPack = std::format("{}{}/{}{}", "assets_database", parentIndex, fileName, fileExt).c_str();
+                subFileData.filePathInPack = std::format("assets_database/{}/{}{}", parentIndex, fileName, fileExt).c_str();
 
-                LOG_INFO("Adding {}/{}{} to package", parentPath, fileName, fileExt);
+                LOG_INFO("Adding {}/{}{} to package", pathToUtf8(parentPath), fileName, fileExt);
 
                 subFileData.stream = [subfileRelativePath]()
                 {
@@ -593,7 +596,7 @@ namespace nau
         NAU_MKDIR(assetsPackPath);
         fs.createFile(packDest);
 
-        io::IStreamWriter::Ptr tempStream = io::createNativeFileStream(packDest.string().c_str(), io::AccessMode::Write, io::OpenFileMode::CreateAlways);
+        io::IStreamWriter::Ptr tempStream = io::createNativeFileStream(pathToUtf8(packDest).c_str(), io::AccessMode::Write, io::OpenFileMode::CreateAlways);
         const auto packed = buildAssetPackageWithProgress(packData, options, tempStream,
             [](const PackBuildProgress& progress)
             {
@@ -607,7 +610,7 @@ namespace nau
             return BuildResult::Failed;
         }
 
-        LOG_INFO("Package created at path {}", assetsPackPath.string());
+        LOG_INFO("Package created at path {}", pathToUtf8(assetsPackPath));
 
         return BuildResult::Success;
     }
@@ -625,26 +628,26 @@ namespace nau
         m_failed = false;
     }
 
-    bool BuildTool::copyBinaries(const std::filesystem::path& buildPath, const std::filesystem::path& cMakeFiles)
+    bool BuildTool::copyBinaries(const std::filesystem::path& projectPath, const std::filesystem::path& buildPath)
     {
         FileSystem fs;
 
-        const auto binaryPath = std::format("{}/bin/{}", m_buildConfig->projectPath, m_buildConfig->buildConfiguration);
+        const auto binaryPath = projectPath / "bin" / std::filesystem::u8path(m_buildConfig->buildConfiguration);
 
         if (!fs.exist(binaryPath))
         {
-            fail(std::format("Could not find binary at path {}", binaryPath), BuildResult::Failed);
+            fail(std::format("Could not find binary at path {}", pathToUtf8(binaryPath)), BuildResult::Failed);
             return false;
         }
 
-        LOG_INFO("Copying binary from {} to {}", binaryPath, buildPath.string());
+        LOG_INFO("Copying binary from {} to {}", pathToUtf8(binaryPath), pathToUtf8(buildPath));
 
         copyDirectory(binaryPath, buildPath, {}, "copy-binaries");
 
-        LOG_INFO("Binaries generated at path {}", buildPath.string());
+        LOG_INFO("Binaries generated at path {}", pathToUtf8(buildPath));
 
         // Read app info from .nauproject
-        std::filesystem::path appConfigPath = std::filesystem::path(m_buildConfig->projectPath) / fs.findFirst(m_buildConfig->projectPath, FileSystemExtensions::g_configExtension);
+        const auto appConfigPath = std::filesystem::u8path(fs.findFirst(projectPath, FileSystemExtensions::g_configExtension));
 
         std::stringstream ss;
         fs.readFile(appConfigPath, ss);
@@ -653,19 +656,15 @@ namespace nau
         auto info = std::make_shared<ProjectInfo>(appConfig.template get<ProjectInfo>());
 
         // TODO: Make with reading main game module from .nauproject
-        const std::string exePath = std::format("{}/{}Main.{}", buildPath.string(), info->ProjectName, "exe");
+        const auto exePath = buildPath / std::filesystem::u8path(info->ProjectName + "Main.exe");
+        const auto shortcutName = exePath.filename().replace_extension(".lnk");
+        const auto lnkPath = buildPath.parent_path() / shortcutName;
 
-        NAU_ASSERT(exePath != "", "Could not find generated executable in path: {}", buildPath.string());
+        LOG_INFO("Creating shortcut {}", pathToUtf8(shortcutName));
 
-        const std::filesystem::path exeDir = std::filesystem::path(exePath);
-        const std::string shortcutName = exeDir.stem().string() + ".lnk";
-        const std::filesystem::path lnkPath = std::filesystem::path(m_buildConfig->targetDestination) / shortcutName;
-
-        LOG_INFO("Creating shortcut {}", shortcutName);
-
-        if (!IPlatformUtils::createLink(exePath, lnkPath.string()))
+        if (!IPlatformUtils::createLink(pathToUtf8(exePath), pathToUtf8(lnkPath)))
         {
-            LOG_WARN("Could not create shortcut {}", shortcutName);
+            LOG_WARN("Could not create shortcut {}", pathToUtf8(shortcutName));
         }
 
         return true;

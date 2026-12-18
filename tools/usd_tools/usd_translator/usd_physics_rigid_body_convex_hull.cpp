@@ -15,7 +15,7 @@ namespace UsdTranslator
     }
 
     PhysicsRigidConvexHullAdapter::PhysicsRigidConvexHullAdapter(PXR_NS::UsdPrim prim) :
-        PhysicsRigidBodyAdapter(prim)
+        PhysicsRigidBodyAdapter(prim, PXR_NS::PhysicsRigidBodyConvexHull(prim).GetModelMeshAttr())
     {
     }
 
@@ -26,11 +26,6 @@ namespace UsdTranslator
 
     void PhysicsRigidConvexHullAdapter::fillRigidBodyComponent(nau::physics::RigidBodyComponent& component) const
     {
-        PXR_NS::PhysicsRigidBodyConvexHull hullBody{getPrim()};
-        PXR_NS::SdfAssetPath sdfPath;
-        hullBody.GetModelMeshAttr().Get(&sdfPath);
-
-        component.setMeshCollision(getMeshAsset(sdfPath));
         component.setUseConvexHullForCollision(true);
     };
 
