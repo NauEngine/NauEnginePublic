@@ -8,6 +8,7 @@
 #include <nau/shared/logger.h>
 #include <pxr/usd/usdGeom/metrics.h>
 #include <pxr/usd/sdf/copyUtils.h>
+#include <pxr/usd/sdf/layer.h>
 
 #include "nau/asset_tools/asset_compiler.h"
 #include "nau/asset_tools/asset_utils.h"
@@ -28,6 +29,12 @@ namespace nau
             {
                 const std::time_t modTime = std::filesystem::last_write_time(std::filesystem::u8path(path)).time_since_epoch().count();
                 return lastModified != modTime;
+            }
+
+            std::string genericPathToUtf8(const std::filesystem::path& path)
+            {
+                const auto utf8 = path.generic_u8string();
+                return {reinterpret_cast<const char*>(utf8.data()), utf8.size()};
             }
 
         } // namespace
@@ -55,12 +62,32 @@ namespace nau
                 return NauMakeError("Prim {} is not a mesh!", extraInfo->meshSource);
             }
 
-            auto relativePath = pathToUtf8(FileSystemExtensions::getRelativeAssetPath(std::filesystem::u8path(metaInfo.assetPath), true));
-            const auto dbMeta = dbManager.get(metaInfo.uid);
-            const std::string sourcePath = std::format("{}+[{}]", relativePath.c_str(), primToCompile.GetName().GetString());
-
-            if (!dbMeta.isError() && dbManager.compiled(metaInfo.uid) && !isDirty(metaInfo.assetPath, dbMeta->lastModified))
+            const auto projectRoot = std::filesystem::u8path(projectRootPath);
+            const auto assetPath = std::filesystem::u8path(metaInfo.assetPath);
+            auto relativeSource = utils::getContentRelativePath(assetPath, projectRoot);
+            const auto relativeMeta = utils::getContentRelativePath(std::filesystem::u8path(stage->GetRootLayer()->GetRealPath()), projectRoot);
+            if (relativeSource.empty() || relativeMeta.empty())
             {
+                return NauMakeError("Cannot resolve source and meta paths for mesh {} relative to project content", metaInfo.assetPath);
+            }
+
+            const auto dbMeta = dbManager.get(metaInfo.uid);
+            const std::string sourcePath = std::format("{}+[{}]", genericPathToUtf8(relativeSource.replace_extension()), primToCompile.GetName().GetString());
+            const std::string nausdPath = genericPathToUtf8(relativeMeta);
+
+            if (!dbMeta.isError() && dbManager.compiled(metaInfo.uid)
+                && !isDirty(metaInfo.assetPath, dbMeta->lastModified))
+            {
+                if (dbMeta->sourcePath != sourcePath.c_str()
+                    || std::filesystem::u8path(dbMeta->nausdPath.c_str()).lexically_normal()
+                        != std::filesystem::u8path(nausdPath).lexically_normal())
+                {
+                    auto updatedMeta = *dbMeta;
+                    updatedMeta.sourcePath = sourcePath.c_str();
+                    updatedMeta.nausdPath = nausdPath.c_str();
+                    return updatedMeta;
+                }
+
                 return NauMakeError("Skipping compilation, asset's {} prim {} is not dirty!", metaInfo.assetPath, primToCompile.GetName().GetString());
             }
 
@@ -86,14 +113,13 @@ namespace nau
 
             const std::filesystem::path dbPath = std::filesystem::path(std::to_string(folderIndex)) / (toString(metaInfo.uid) + ".gltf");
 
-            auto assetPath = std::filesystem::u8path(metaInfo.assetPath);
             AssetMetaInfo composedMeshMeta;
             composedMeshMeta.uid = metaInfo.uid;
             composedMeshMeta.dbPath = dbPath.string().c_str();
             composedMeshMeta.kind = "Model";
             composedMeshMeta.sourceType = assetPath.extension().string().c_str() + 1;
             composedMeshMeta.sourcePath = sourcePath.c_str();
-            composedMeshMeta.nausdPath = ((relativePath + assetPath.extension().string()) + ".nausd").c_str();
+            composedMeshMeta.nausdPath = nausdPath.c_str();
             composedMeshMeta.dirty = false;
             composedMeshMeta.lastModified = std::filesystem::last_write_time(std::filesystem::u8path(metaInfo.assetPath)).time_since_epoch().count();
 
