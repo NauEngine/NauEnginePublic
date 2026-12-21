@@ -1,7 +1,6 @@
 // Copyright 2024 N-GINN LLC. All rights reserved.
 // Use of this source code is governed by a BSD-3 Clause license that can be found in the LICENSE file.
 
-
 #include <nau/assets/asset_manager.h>
 
 #include "graphics_impl.h"
@@ -9,7 +8,6 @@
 #include "nau/gui/imguiInput.h"
 #include "nau/ui.h"
 #include "render_window_impl.h"
-
 
 namespace nau::render
 {
@@ -35,6 +33,13 @@ namespace nau::render
         };
 
         async::TaskCollection loadTasks;
+        async::Task<> loadAmbientOcclusion;
+        if (m_swapchain == DEFAULT_SWAPID && AmbientOcclusion::isRequested())
+        {
+            m_ambientOcclusion = eastl::make_unique<AmbientOcclusion>();
+            setAmbientOcclusionMode(AmbientOcclusion::getInitialMode());
+            loadAmbientOcclusion = m_ambientOcclusion->loadAssets();
+        }
 
         MaterialAssetView::Ptr matPPTonemap;
         loadTasks.push(openMaterialAsset({"file:/res/materials/pp_tonemap.nmat_json"}, matPPTonemap));
@@ -62,6 +67,31 @@ namespace nau::render
 
         co_await loadTasks.awaitCompletion();
 
+        if (loadAmbientOcclusion)
+        {
+            Result<> result = co_await loadAmbientOcclusion.doTry();
+            if (!result)
+            {
+                NAU_LOG_ERROR("SSAO disabled: {}", result.getError()->getMessage());
+                m_ambientOcclusion.reset();
+                setAmbientOcclusionMode(AmbientOcclusionMode::off);
+            }
+        }
+
+        if (!shader_globals::containsName("ssaoControl"))
+        {
+            const math::Vector4 disabled(0.0f);
+            shader_globals::addVariable("ssaoControl", sizeof(disabled), &disabled);
+        }
+        if (!shader_globals::containsName("ssaoReconstruction"))
+        {
+            const math::Vector4 reconstruction(0.0f);
+            shader_globals::addVariable("ssaoReconstruction", sizeof(reconstruction), &reconstruction);
+        }
+        if (m_ambientOcclusion)
+        {
+            m_ambientOcclusion->configureResolveSampler(*m_resolveMaterial);
+        }
         m_resolveMaterial->enableAutoSetTextures(false);
         matPPTonemap->enableAutoSetTextures(false);
 
@@ -155,11 +185,15 @@ namespace nau::render
                 d3d::clearview(CLEAR_TARGET, math::E3DCOLOR(0, 0, 0), 0, 0);
                 if (m_graphicsScene && m_graphicsScene->hasMainCamera())
                 {
+                    if (m_ambientOcclusion && m_ambientOcclusion->isDebugView())
+                    {
+                        m_ambientOcclusion->drawDebug(*d3d::get_back_buffer_rt(m_swapchain));
+                        return;
+                    }
                     tonemap(const_cast<BaseTexture*>(resolveTexture.get()));
                 }
             };
         }));
-
 
         m_uidNodes.addNode(
             dabfg::register_node(nau::utils::format("{}_{}", "billboard_render", m_swapchain).c_str(), DABFG_PP_NODE_SRC, [this](dabfg::Registry registry)
@@ -241,15 +275,17 @@ namespace nau::render
 
         if (m_swapchain == DEFAULT_SWAPID)
         {
+            // Initialize ImGui before the game loop can cache the first frame.
+            imgui_switch_state();
+            imgui_update();
+            imgui_endframe();
+
             m_debugNodes.addNode(
                 dabfg::register_node(nau::utils::format("{}_{}", "debug_gui", m_swapchain).c_str(), DABFG_PP_NODE_SRC, [this](dabfg::Registry registry)
             {
                 registry.orderMeAfter(nau::utils::format("{}_{}", "nau_gui", m_swapchain).c_str());
                 registry.executionHas(dabfg::SideEffects::External);
 
-                imgui_switch_state();
-                imgui_update();  // invoke init on demand
-                imgui_endframe();
                 return [this]()
                 {
                     setRenderTarget();
@@ -360,6 +396,12 @@ namespace nau::render
         {
             registry.executionHas(dabfg::SideEffects::External);
             registry.orderMeBefore(m_mainPass.name("nau_gui").c_str());
+#if defined(NAU_ENABLE_MGPU)
+            if (m_mgpuNode)
+            {
+                registry.orderMeBefore(m_mainPass.name("mgpu_transfer").c_str());
+            }
+#endif
             auto color = registry.readTexture(m_previewPass.name("display_texture").c_str())
                 .atStage(dabfg::Stage::TRANSFER).useAs(dabfg::Usage::BLIT).handle();
             return [this, color]

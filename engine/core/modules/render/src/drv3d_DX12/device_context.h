@@ -1414,6 +1414,7 @@ class DeviceContext : protected ResourceUsageHistoryDataSetDebugger, public debu
     void beginVisibilityQuery(Query *q);
     void endVisibilityQuery(Query *q);
     void flushComputeState();
+    void releaseTextureToCommon(Image *image);
     void textureReadBack(Image *image, HostDeviceSharedMemoryRegion cpu_memory, BufferImageCopyListRef::RangeType regions,
       DeviceQueueType queue);
     void bufferReadBack(BufferResourceReferenceAndRange buffer, HostDeviceSharedMemoryRegion cpu_memory, size_t offset);
@@ -1806,6 +1807,7 @@ public:
   void clearColorImage(Image *image, const ImageSubresourceRange &area, const ClearColorValue &value);
   void copyImage(Image *src, Image *dst, const ImageCopy &copy);
   void resolveMultiSampleImage(Image *src, Image *dst);
+  void releaseTextureToCommon(Image *image);
   void flushDraws();
   // Similar to flushDraws, with the exception that it will only execute a flush when no queries are active.
   // Returns true if it executed a flush, otherwise it returns false.

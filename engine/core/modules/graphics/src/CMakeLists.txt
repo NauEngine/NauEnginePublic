@@ -75,6 +75,7 @@ target_link_libraries(${TargetName} PUBLIC
 
 if(NAU_ENABLE_MGPU)
     target_compile_definitions(${TargetName} PRIVATE NAU_ENABLE_MGPU=1)
+    target_link_libraries(${TargetName} PRIVATE Mgpu)
 endif()
 
 target_compile_definitions(${TargetName} PRIVATE

@@ -1265,6 +1265,25 @@ void DeviceContext::resolveMultiSampleImage(Image *src, Image *dst)
   immediateModeExecute();
 }
 
+void DeviceContext::releaseTextureToCommon(Image *image)
+{
+  DX12_LOCK_FRONT();
+  commandStream.pushBack(make_command<CmdReleaseTextureToCommon>(image));
+  immediateModeExecute();
+}
+
+void DeviceContext::ExecutionContext::releaseTextureToCommon(Image *image)
+{
+  if (!readyCommandList())
+  {
+    return;
+  }
+  contextState.resourceStates.useTextureAsReadBack(contextState.graphicsCommandListBarrierBatch,
+    contextState.graphicsCommandListSplitBarrierTracker, image, SubresourceIndex::make(0));
+  contextState.graphicsCommandListBarrierBatch.execute(contextState.cmdBuffer);
+  dirtyTextureState(image);
+}
+
 void DeviceContext::flushDraws()
 {
   DX12_LOCK_FRONT();

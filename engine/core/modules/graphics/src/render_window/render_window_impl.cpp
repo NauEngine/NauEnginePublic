@@ -107,6 +107,16 @@ namespace nau::render
         m_activeCamera = ind;
     }
 
+    AmbientOcclusionMode RenderWindowImpl::getAmbientOcclusionMode() const
+    {
+        return m_ambientOcclusionMode.load(std::memory_order_relaxed);
+    }
+
+    void RenderWindowImpl::setAmbientOcclusionMode(AmbientOcclusionMode mode)
+    {
+        m_ambientOcclusionMode.store(mode, std::memory_order_relaxed);
+    }
+
     void RenderWindowImpl::render()
     {
         {
@@ -126,6 +136,10 @@ namespace nau::render
             }
         }
 
+        if (m_ambientOcclusion)
+        {
+            m_ambientOcclusion->invalidate();
+        }
         m_mainPass.scene = m_graphicsScene.get();
         const bool hasMainView = m_mainPass.scene && m_mainPass.scene->prepareView(
             m_mainPass.view, NullUid, m_mainPass.gBuffer->getWidth(), m_mainPass.gBuffer->getHeight());
@@ -139,6 +153,7 @@ namespace nau::render
         }
         if (!hasMainView)
         {
+            m_secondaryAo.store(false, std::memory_order_relaxed);
             m_mainPass.view = {};
             for (auto* group : {&m_gBufferNodes, &m_environmentNodes, &m_uidNodes, &m_outlineNodes})
             {

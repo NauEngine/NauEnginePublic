@@ -20,5 +20,14 @@
             "file:/content/textures/rusted_pbr/rusted_albedo_ao.png"
         ]
     },
+    "render": {
+        "ssao": {
+            "enabled": true,
+            "mgpu": false,
+            "computeShader": "file:/res/shaders/cache/shader_cache.nsbc+[ssao.cs.csmain]",
+            "material": "file:/res/materials/ssao.nmat_json",
+            "postMaterial": "file:/res/materials/ssao_blur.nmat_json"
+        }
+    },
     "contentPath": "test"
 }

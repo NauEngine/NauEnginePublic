@@ -1,0 +1,32 @@
+{
+    "name": "ssao",
+    "pipelines": {
+        "default": {
+            "properties": {
+                "aoProjection": [
+                    [1, 0, 0, 0],
+                    [0, 1, 0, 0],
+                    [0, 0, 1, 0],
+                    [0, 0, 0, 1]
+                ],
+                "aoInverseProjection": [
+                    [1, 0, 0, 0],
+                    [0, 1, 0, 0],
+                    [0, 0, 1, 0],
+                    [0, 0, 0, 1]
+                ],
+                "aoFilter": [0, 0, 0.2, 1],
+                "aoDepth": "file:/content/textures/white_8x8.png",
+                "aoInput": "file:/content/textures/white_8x8.png",
+                "aoSizes": [1, 1, 1, 1]
+            },
+            "shaders": [
+                "file:/res/shaders/cache/shader_cache.nsbc+[ssao.vs.vsmain]",
+                "file:/res/shaders/cache/shader_cache.nsbc+[ssao.ps.psmain]"
+            ],
+            "cullMode": "None",
+            "depthMode": "Disabled",
+            "blendMode": "Opaque"
+        }
+    }
+}

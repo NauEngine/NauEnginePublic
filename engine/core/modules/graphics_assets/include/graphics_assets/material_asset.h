@@ -180,11 +180,28 @@ namespace nau
         void enableAutoSetTextures(bool isEnabled) { m_autoSetTextures = isEnabled; }
 
         /**
+         * @brief Overrides a pixel-shader sampler after automatic material bindings.
+         * @param pipelineName The material pipeline.
+         * @param samplerName The sampler name declared in HLSL.
+         * @param sampler The sampler handle to bind.
+         * @param slot The HLSL sampler register.
+         */
+        void setSampler(eastl::string_view pipelineName, eastl::string_view samplerName, d3d::SamplerHandle sampler, uint32_t slot);
+
+        /**
          * @brief Checks if automatic texture setting is enabled.
          * 
          * @return `true` if automatic texture setting is enabled, `false` otherwise.
          */
         bool isAutoSetTexturesEnabled() const { return m_autoSetTextures; }
+
+        /**
+         * @brief Checks whether a pipeline exposes a writable constant buffer property.
+         * @param pipelineName The material pipeline.
+         * @param propertyName The shader variable to look up.
+         * @return False if the pipeline or the property is missing.
+         */
+        bool hasProperty(eastl::string_view pipelineName, eastl::string_view propertyName) const;
 
         /**
          * @brief Sets a property for a specified pipeline.
@@ -540,6 +557,7 @@ namespace nau
             
             eastl::unordered_map<eastl::string, TextureCache> samplerTextures;
             eastl::unordered_map<eastl::string, SamplerCache> samplers;
+            eastl::unordered_map<eastl::string, SamplerCache> samplerOverrides;
             
             PROGRAM programID;
 

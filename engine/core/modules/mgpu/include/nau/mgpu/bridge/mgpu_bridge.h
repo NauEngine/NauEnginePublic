@@ -21,6 +21,13 @@ namespace nau::mgpu::bridge
         DXGI_FORMAT format;
     };
 
+    /** @brief Two views of one shared copy-only input. The caller synchronizes writes and reads. */
+    struct TransferInput
+    {
+        ComPtr<ID3D12Resource> primary;
+        ComPtr<ID3D12Resource> secondary;
+    };
+
     struct TransferSource
     {
         ComPtr<ID3D12Resource> texture;
@@ -86,6 +93,14 @@ namespace nau::mgpu::bridge
         ID3D12Device* secondaryDevice() const;
         const char* primaryAdapterName() const;
         const char* secondaryAdapterName() const;
+
+        /**
+         * @brief Allocates a shared input for a primary-to-secondary copy.
+         * Complete primary writes before submitting the producer. Reuse the input only after pump() returns its result.
+         * @param desc Dimensions and format of the row-major texture.
+         * @return Both device views of the input or an allocation error.
+         */
+        Result<TransferInput> createInput(TextureDesc desc) const;
 
         /** Enqueue a transfer. Returns false if every slot is queued or held by a consumer. */
         Result<bool> submit(const TransferRequest& request);

@@ -1777,6 +1777,22 @@ int d3d::driver_command(int command, void *par1, void *par2, void *par3)
       (*(void **)par2) = ((BaseTex *)texture)->tex.image->getHandle();
       return 1;
     }
+    case DRV3D_COMMAND_RELEASE_TEXTURE_TO_COMMON:
+    {
+      BaseTexture* texture = static_cast<BaseTexture*>(par1);
+      if (!texture)
+      {
+        return 0;
+      }
+      drv3d_dx12::Image* image = cast_to_texture_base(texture)->getDeviceImage();
+      if (!image || image->getMipLevelRange().count() != 1 || image->getArrayLayers().count() != 1 ||
+          image->getPlaneCount().count() != 1)
+      {
+        return 0;
+      }
+      drv3d_dx12::api_state.device.getContext().releaseTextureToCommon(image);
+      return 1;
+    }
     case DRV3D_COMMAND_GET_RENDERING_COMMAND_QUEUE:
       *(ID3D12CommandQueue **)par1 = drv3d_dx12::api_state.device.getGraphicsCommandQueue();
       return 1;

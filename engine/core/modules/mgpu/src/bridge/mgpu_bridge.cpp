@@ -717,6 +717,34 @@ namespace nau::mgpu::bridge
         return m_impl ? m_impl->m_secondaryName.c_str() : "";
     }
 
+    Result<TransferInput> TransferBridge::createInput(TextureDesc desc) const
+    {
+        if (!m_impl || !desc.width || !desc.height || desc.format == DXGI_FORMAT_UNKNOWN)
+        {
+            return NauMakeError("Invalid MGPU input texture or uninitialized bridge");
+        }
+
+        SharedTexture shared;
+        const D3D12_RESOURCE_DESC texture = CD3DX12_RESOURCE_DESC::Tex2D(desc.format, desc.width, desc.height, 1, 1);
+        if (Result<> created = shared.initialize(*secondaryDevice(), *primaryDevice(), texture); !created)
+        {
+            return created.getError();
+        }
+
+        // Keep both heaps alive until the renderer retires its last copy.
+        if (Result<> retained = check(shared.consumer->SetPrivateDataInterface(__uuidof(ID3D12Heap), shared.consumerHeap.Get()),
+                "Retain the primary input heap"); !retained)
+        {
+            return retained.getError();
+        }
+        if (Result<> retained = check(shared.producer->SetPrivateDataInterface(__uuidof(ID3D12Heap), shared.producerHeap.Get()),
+                "Retain the secondary input heap"); !retained)
+        {
+            return retained.getError();
+        }
+        return TransferInput{eastl::move(shared.consumer), eastl::move(shared.producer)};
+    }
+
     Result<bool> TransferBridge::submit(const TransferRequest& request)
     {
         return m_impl ? m_impl->submit(request) : Result<bool>{NauMakeError("The MGPU bridge is not initialized")};
