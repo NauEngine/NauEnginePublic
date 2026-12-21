@@ -4,6 +4,9 @@
 
 #include "nau/samples/sample_app_delegate.h"
 #include "./sample_components/asset_reloader.h"
+#if defined(NAU_ENABLE_MGPU)
+    #include "./sample_components/mgpu_toggle.h"
+#endif
 #include "./sample_components/scene_reloader.h"
 #include "./sample_components/window_maker.h"
 #include "./texture_import_settings.h"
@@ -71,6 +74,10 @@ namespace nau::sample
             getServiceProvider().addClass<nau::sample::AssetReloader>();
             getServiceProvider().addClass<nau::sample::SceneReloader>();
             getServiceProvider().addClass<nau::sample::WindowMaker>();
+#if defined(NAU_ENABLE_MGPU)
+            MgpuToggle::installRenderStage();
+            getServiceProvider().addClass<MgpuToggle>();
+#endif
 
             return ResultSuccess;
         }

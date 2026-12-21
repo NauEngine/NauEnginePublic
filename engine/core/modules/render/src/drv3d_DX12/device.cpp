@@ -1540,11 +1540,11 @@ int64_t FrameInfo::beginFrame(Device &device, DeviceQueueGroup &queue_group, Pip
 
   backendQueryManager.flush();
 
-  genericCommands.frameReset();
-  computeCommands.frameReset();
-  earlyUploadCommands.frameReset();
-  lateUploadCommands.frameReset();
-  readBackCommands.frameReset();
+  (void)genericCommands.frameReset();
+  (void)computeCommands.frameReset();
+  (void)earlyUploadCommands.frameReset();
+  (void)lateUploadCommands.frameReset();
+  (void)readBackCommands.frameReset();
 
   for (auto &&prog : deletedPrograms)
     pipe_man.removeProgram(prog);
