@@ -38,7 +38,7 @@ VsOutputZPrepass zprepassInstancedVSMain(VsInputZPrepass input, uint instID : SV
 
     const uint instIdx = instanceBaseID.x + instID;
     output.uid = instanceBuffer[instIdx].uid;
-    output.position = mul(mul(vp, instanceBuffer[instIdx].worldMatrix), float4(input.position, 1.0f));
+    output.position = transformStaticPosition(input.position, instanceBuffer[instIdx].worldMatrix, vp);
 
     return output;
 }
@@ -77,7 +77,7 @@ VsOutputZPrepass outlineMaskVSMain(VsInputZPrepass input, uint instID : SV_Insta
 
     const uint instIdx = instanceBaseID.x + instID;
     output.uid.x = instanceBuffer[instIdx].isHighlighted;
-    output.position = mul(mul(vp, instanceBuffer[instIdx].worldMatrix), float4(input.position, 1.0f));
+    output.position = transformStaticPosition(input.position, instanceBuffer[instIdx].worldMatrix, vp);
 
     return output;
 }

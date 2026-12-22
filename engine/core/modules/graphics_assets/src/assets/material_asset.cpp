@@ -1600,6 +1600,7 @@ namespace nau
             .constantBuffers = eastl::move(constantBuffers),
             .samplerTextures = eastl::move(textures),
             .samplers = masterPipeline.samplers,
+            .samplerOverrides = masterPipeline.samplerOverrides,
             .programID = PROGRAM_NULL,
             .renderStateId = eastl::nullopt,
             .cullMode = materialPipeline.cullMode.has_value() ? materialPipeline.cullMode : masterPipeline.cullMode,
@@ -1627,6 +1628,34 @@ namespace nau
             default:
                 NAU_FAILURE_ALWAYS("Unreachable code");
         }
+    }
+
+    bool MaterialAssetView::hasProperty(eastl::string_view pipelineName, eastl::string_view propertyName) const
+    {
+        const auto pipeline = m_pipelines.find(eastl::string(pipelineName));
+        if (pipeline == m_pipelines.end())
+        {
+            return false;
+        }
+
+        const auto& properties = pipeline->second.properties;
+        const auto property = properties.find(eastl::string(propertyName));
+        return property != properties.end() && property->second.parentBuffer != nullptr;
+    }
+
+    void MaterialAssetView::setSampler(eastl::string_view pipelineName, eastl::string_view samplerName, d3d::SamplerHandle sampler, uint32_t slot)
+    {
+        const auto pipeline = m_pipelines.find(eastl::string(pipelineName));
+        if (pipeline == m_pipelines.end())
+        {
+            NAU_ASSERT(false, "Cannot bind a sampler to a missing material pipeline");
+            return;
+        }
+
+        SamplerCache& binding = pipeline->second.samplerOverrides[eastl::string(samplerName)];
+        binding.handle = sampler;
+        binding.slot = slot;
+        binding.stages.insert(STAGE_PS);
     }
 
     void MaterialAssetView::makeDepthMode(DepthMode depthMode, shaders::RenderState& renderState)
@@ -2150,6 +2179,10 @@ namespace nau
                 set_sampler(stage, sampl.slot, sampl.handle);
             }
         }
+        for (const auto& [name, sampler] : pipeline.samplerOverrides)
+        {
+            set_sampler(STAGE_PS, sampler.slot, sampler.handle);
+        }
 
         for (const auto& [name, rwBuf] : pipeline.rwBuffers)
         {
@@ -2490,6 +2523,10 @@ namespace nau
             {
                 set_sampler(stage, sampl.slot, sampl.handle);
             }
+        }
+        for (const auto& [name, sampler] : instancePipeline.samplerOverrides)
+        {
+            set_sampler(STAGE_PS, sampler.slot, sampler.handle);
         }
 
         // Some SRV and UAV resources may exist only in the master material.

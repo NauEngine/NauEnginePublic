@@ -35,7 +35,6 @@ namespace nau::render
             registry.orderMeAfter(m_mainPass.name("post_fx_nodes").c_str());
             registry.orderMeAfter(m_mainPass.name("debug_render").c_str());
             registry.orderMeAfter(m_mainPass.name("draw_outline").c_str());
-            registry.orderMeAfter(m_mainPass.name("composite_preview").c_str());
             registry.orderMeBefore(m_mainPass.name("nau_gui").c_str());
             registry.orderMeBefore(m_mainPass.name("debug_gui").c_str());
             registry.executionHas(dabfg::SideEffects::External);

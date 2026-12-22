@@ -28,9 +28,14 @@ namespace nau::render
                 registry.orderMeAfter(m_mainPass.name("draw_outline").c_str());
                 registry.orderMeAfter(m_mainPass.name("debug_render").c_str());
             }
-            return [uidTarget, &pass]
+            return [this, uidTarget, &pass]
             {
                 pass.renderDepth(uidTarget ? uidTarget->get() : nullptr);
+                if (&pass == &m_mainPass && m_ambientOcclusion)
+                {
+                    m_ambientOcclusion->prepare(pass.view.camera.getProjMatrixReverseZ(), *pass.gBuffer->getDepth(),
+                        getAmbientOcclusionMode());
+                }
             };
         }));
 
@@ -162,6 +167,19 @@ namespace nau::render
                 const auto envIntensityVec = math::Vector4(envIntensity, 0, 0, 0);
                 shader_globals::setVariable("envIntensity", &envIntensityVec);
 
+                if (&pass == &m_mainPass && m_ambientOcclusion)
+                {
+                    m_secondaryAo.store(m_ambientOcclusion->resolve(), std::memory_order_relaxed);
+                    m_ambientOcclusion->bindResolveInputs(*pass.gBuffer->getRt(0), *pass.gBuffer->getDepth());
+                }
+                else
+                {
+                    const math::Vector4 disabled(0.0f);
+                    shader_globals::setVariable("ssaoControl", &disabled);
+                    d3d::settex(6, pass.gBuffer->getRt(0));
+                    d3d::settex(7, pass.gBuffer->getDepth());
+                }
+
                 pass.shadows->setCascadesToShader(pass.gBuffer->getResolveShading()->getMaterial());
                 pass.gBuffer->resolve(resolveTarget.get(),
                                      m_environmentRenderer->getIrradianceMap(),
@@ -178,6 +196,8 @@ namespace nau::render
                 pass.scene->renderLights(pass.view);
 
                 pass.gBuffer->flushResolve();
+                d3d::settex(6, nullptr);
+                d3d::settex(7, nullptr);
             };
         }));
 

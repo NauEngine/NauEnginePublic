@@ -43,6 +43,14 @@ namespace nau::render
         int x = 0, y = 0, width = 0, height = 0;
     };
 
+    /** @brief Selects how the main view displays screen-space ambient occlusion. */
+    enum class AmbientOcclusionMode : uint32_t
+    {
+        off = 0,       ///< Skip SSAO.
+        lighting = 1,  ///< Apply SSAO to indirect lighting.
+        debug = 2      ///< Display the AO map.
+    };
+
     struct NAU_ABSTRACT_TYPE IRenderWindow : public virtual IRefCounted
     {
         NAU_INTERFACE(nau::render::IRenderWindow, IRefCounted)
@@ -55,6 +63,30 @@ namespace nau::render
 
         virtual int32_t getMainCameraIndex() = 0;
         virtual void setMainCameraIndex(int32_t ind) = 0;
+
+        /**
+         * @brief Returns the most recently requested SSAO mode. Thread safe.
+         * @return The requested mode, independent of whether SSAO was enabled at startup.
+         */
+        virtual AmbientOcclusionMode getAmbientOcclusionMode() const
+        {
+            return AmbientOcclusionMode::off;
+        }
+
+        /**
+         * @brief Requests a display mode from any thread.
+         * SSAO must be enabled at startup for the mode to affect rendering.
+         * @param mode The requested SSAO mode.
+         */
+        virtual void setAmbientOcclusionMode(AmbientOcclusionMode /*mode*/)
+        {
+        }
+
+        /** @brief Whether the latest main-view resolve used the secondary GPU's SSAO result. */
+        virtual bool usesSecondaryGpuForSsao() const
+        {
+            return false;
+        }
 
         virtual async::Task<> requestViewportResize(int32_t width, int32_t height) = 0;
         virtual async::Task<> requestViewportResizeImmediate(int32_t width, int32_t height) = 0;

@@ -11,8 +11,12 @@
 
 #include "nau/3d/dag_drv3d.h"
 #include "nau/3d/dag_resPtr.h"
+#include "nau/app/global_properties.h"
+#include "nau/graphics/core_graphics.h"
 #include "nau/input.h"
 #include "nau/render/mgpu_transfer_stage.h"
+#include "nau/render/render_window.h"
+#include "nau/service/service_provider.h"
 #include "nau/threading/spin_lock.h"
 #include "plasma_pass.h"
 
@@ -308,30 +312,44 @@ namespace nau::sample
             status = g_status;
         }
 
-        const ImVec2 windowSize(380, 150);
+        const ImVec2 windowSize(400, 200);
         ImGui::SetNextWindowPos(ImVec2(10, eastl::max(10.0f, ImGui::GetIO().DisplaySize.y - windowSize.y - 10)), ImGuiCond_Once);
         ImGui::SetNextWindowSize(windowSize, ImGuiCond_Once);
         ImGui::Begin("MGPU");
 
         if (!g_enabled.load())
         {
-            ImGui::Text("Mode: 1 GPU (MGPU is off)");
+            ImGui::Text("Plasma demo: off");
         }
         else if (!status.ready)
         {
-            ImGui::Text("Mode: 1 GPU");
+            ImGui::Text("Plasma demo: unavailable");
             ImGui::TextWrapped("%s", status.error.c_str());
         }
         else
         {
-            ImGui::Text("Mode: 2 GPU");
+            ImGui::Text("Plasma demo: 2 GPUs");
             ImGui::Text("Scene GPU: %s", status.primaryAdapter.c_str());
             ImGui::Text("Second GPU: %s", status.secondaryAdapter.c_str());
             ImGui::Text("Second GPU images/s: %.1f, latency %.1f ms", status.imagesPerSecond, status.latencyMs);
             ImGui::Text("Images delivered: %llu", static_cast<unsigned long long>(status.images));
         }
         ImGui::Text("Scene FPS: %.1f", ImGui::GetIO().Framerate);
-        ImGui::Text("M - switch MGPU on or off");
+        ImGui::Text("M - toggle plasma demo");
+
+        GlobalProperties& properties = getServiceProvider().get<GlobalProperties>();
+        if (properties.getValue<bool>("render/ssao/enabled").value_or(false))
+        {
+            if (render::IRenderWindow::Ptr window = getServiceProvider().get<ICoreGraphics>().getDefaultRenderWindow().lock())
+            {
+                const render::AmbientOcclusionMode mode = window->getAmbientOcclusionMode();
+                const bool requested = properties.getValue<bool>("render/ssao/mgpu").value_or(false);
+                const char* gpu = window->usesSecondaryGpuForSsao() ? "GPU1" : (requested ? "GPU0 (GPU1 requested)" : "GPU0");
+                ImGui::Separator();
+                ImGui::Text("SSAO: %s", mode == render::AmbientOcclusionMode::off ? "off" : gpu);
+                ImGui::Text("F7 - display   F8 - toggle SSAO offload");
+            }
+        }
         ImGui::End();
     }
 }  // namespace nau::sample

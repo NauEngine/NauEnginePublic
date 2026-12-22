@@ -394,6 +394,9 @@ enum
   // par2: uint64_t*
   DRV3D_COMMAND_GET_BUFFER_GPU_ADDRESS,
 
+  /// @brief Return a single-subresource texture (par1) to COMMON before handing it to another queue.
+  DRV3D_COMMAND_RELEASE_TEXTURE_TO_COMMON,
+
   DRV3D_COMMAND_USER = 1000,
 };
 

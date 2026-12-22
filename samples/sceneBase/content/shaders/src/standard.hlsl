@@ -21,7 +21,7 @@ SamplerState metalRoughnessAoSampler : register(s2);
 
 GLOBAL_CBUFFER(SceneBuffer) : register(b0)
 {
-    float4x4 mvp;
+    float4x4 vp;
     float4x4 worldMatrix;
     float4x4 normalMatrix;
     float4 worldViewPos;
@@ -31,7 +31,7 @@ VsOutputGBuff VSMain(VsInputLit input)
 {
     VsOutputGBuff output;
 
-    output.position = mul(mvp, float4(input.position, 1.0f));
+    output.position = transformStaticPosition(input.position, worldMatrix, vp);
     output.norm = normalize(mul(normalMatrix, float4(input.normal, 0.0f)).xyz);
     output.tangent = normalize(mul(worldMatrix, float4(input.tangent.xyz, 0.0f)).xyz);
     output.texCoord = input.texCoord;
@@ -59,7 +59,7 @@ VsOutputGBuff VSMain(VsInputLit input, uint instID : SV_InstanceID)
     VsOutputGBuff output;
 
     const uint instIdx = instanceBaseID.x + instID;
-    output.position = mul(mul(vp, instanceBuffer[instIdx].worldMatrix), float4(input.position, 1.0f));
+    output.position = transformStaticPosition(input.position, instanceBuffer[instIdx].worldMatrix, vp);
     output.norm = mul(instanceBuffer[instIdx].normalMatrix, float4(input.normal.xyz, 0.0f)).xyz;
     output.tangent = normalize(mul(instanceBuffer[instIdx].worldMatrix, float4(input.tangent.xyz, 0.0f)).xyz);
     output.texCoord = input.texCoord;
