@@ -34,6 +34,7 @@ namespace UsdTranslator
         // initialize SceneObject if need return new child
         virtual nau::async::Task<nau::scene::ObjectWeakRef<nau::scene::SceneObject>> initializeSceneObject(nau::scene::ObjectWeakRef<nau::scene::SceneObject> dest) = 0;
         virtual nau::scene::ObjectWeakRef<nau::scene::SceneObject> getSceneObject() const = 0;
+        virtual nau::scene::ObjectWeakRef<nau::scene::Component> getComponent() const;
 
         virtual nau::async::Task<> update() = 0;
         virtual bool isValid() const = 0;

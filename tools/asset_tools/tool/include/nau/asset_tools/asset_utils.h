@@ -14,6 +14,7 @@ namespace nau
 
     namespace utils
     {
+        std::filesystem::path getContentRelativePath(const std::filesystem::path& path, const std::filesystem::path& projectRoot);
         int getAssetSubDir(const std::filesystem::path& path, FileSystem& fs);
         void* getUsdPlugin(const std::string& pluginName);
 
