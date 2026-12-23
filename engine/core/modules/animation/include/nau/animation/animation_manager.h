@@ -23,7 +23,12 @@ namespace nau::animation
         NAU_DECLARE_DYNAMIC_OBJECT
 
     public:
-        static AnimationManager* get(scene::SceneComponent* anySceneComponent); 
+        static AnimationManager* get(scene::SceneComponent* anySceneComponent);
+
+        /// hosted = true: the managers stop drawing their "Animation system" ImGui window and a host window draws the
+        /// controls of every scene with drawHostedImgui() (the Settings window of sceneBase).
+        static void setImguiHosted(bool hosted);
+        static void drawHostedImgui();
 
         AnimationManager();
         ~AnimationManager();

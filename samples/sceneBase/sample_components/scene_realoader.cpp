@@ -3,6 +3,8 @@
 
 
 #include "./scene_reloader.h"
+
+#include "./settings_panel.h"
 #include "nau/input.h"
 #include "nau/scene/scene_manager.h"
 
@@ -11,18 +13,37 @@ namespace nau::sample
 {
     NAU_IMPLEMENT_DYNAMIC_OBJECT(SceneReloader)
 
-    void SceneReloader::updateComponent(float dt)
+    SceneReloader::~SceneReloader()
+    {
+        SettingsPanel::removeSections(this);
+    }
+
+    void SceneReloader::onComponentActivated()
+    {
+        SettingsPanel::addSection(this, "Scenes", 40, [this](SettingsPanel& panel)
+        {
+            drawSection(panel);
+        });
+    }
+
+    void SceneReloader::onComponentDeactivated()
+    {
+        SettingsPanel::removeSections(this);
+    }
+
+    void SceneReloader::drawSection(SettingsPanel& panel)
     {
         using namespace nau::scene;
 
-        ImGui::Begin("Demo");
-        ImGui::SetWindowSize(ImVec2(150, 160), ImGuiCond_Once);
+        if (!panel.item("Active scenes", "scene unload reload"))
+        {
+            return;
+        }
 
-        ImGui::Text("Active scene:");
         ImGui::Text("Press to unload:");
         auto& sceneManager = getServiceProvider().get<scene::ISceneManager>();
 
-        for (ObjectWeakRef sceneRef :sceneManager .getActiveScenes())
+        for (ObjectWeakRef sceneRef : sceneManager.getActiveScenes())
         {
             auto label = ::fmt::format("scene:({})", sceneRef->getName());
             if (ImGui::Button(label.c_str()))
@@ -31,8 +52,6 @@ namespace nau::sample
                 break;
             }
         }
-
-        ImGui::End();
     }
 
     void SceneReloader::unloadScene(scene::IScene::WeakRef scene)

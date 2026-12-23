@@ -7,16 +7,23 @@
 
 namespace nau::sample
 {
+    class SettingsPanel;
+
+    // "Scenes" section of the Settings window: the active scenes, each with a button that unloads it.
     class SceneReloader final : public scene::Component,
-                                public scene::IComponentUpdate
+                                public scene::IComponentEvents
     {
     public:
-        NAU_OBJECT(SceneReloader, scene::Component, scene::IComponentUpdate)
+        NAU_OBJECT(SceneReloader, scene::Component, scene::IComponentEvents)
         NAU_DECLARE_DYNAMIC_OBJECT
 
-    private:
-        void updateComponent(float dt) override;
+        ~SceneReloader() override;
 
+    private:
+        void onComponentActivated() override;
+        void onComponentDeactivated() override;
+
+        void drawSection(SettingsPanel& panel);
         void unloadScene(scene::IScene::WeakRef);
     };
 }  // namespace nau::sample

@@ -30,6 +30,16 @@ namespace nau::animation
         return nullptr;
     }
 
+    void AnimationManager::setImguiHosted(bool hosted)
+    {
+        AnimationManagerImguiController::setHosted(hosted);
+    }
+
+    void AnimationManager::drawHostedImgui()
+    {
+        AnimationManagerImguiController::drawHosted();
+    }
+
     AnimationManager::AnimationManager() = default;
 
     AnimationManager::~AnimationManager() = default;

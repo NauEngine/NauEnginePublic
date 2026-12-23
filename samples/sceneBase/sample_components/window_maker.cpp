@@ -3,6 +3,8 @@
 
 #include "./window_maker.h"
 
+#include "./settings_panel.h"
+
 #include <nau/scene/scene_object.h>
 
 #include "nau/animation/animation_manager.h"
@@ -191,6 +193,112 @@ namespace nau::sample
         }
     }  // namespace
 
+    WindowMaker::~WindowMaker()
+    {
+        SettingsPanel::removeSections(this);
+    }
+
+    void WindowMaker::drawWindowsSection(SettingsPanel& panel)
+    {
+        if (!panel.item("New window", "window sys render window demo"))
+        {
+            return;
+        }
+        ImGui::Text("Window sys");
+        if (ImGui::Button("New window"))
+        {
+            auto* const windowManager = getServiceProvider().find<ICoreWindowManager>();
+            if (windowManager)
+            {
+                auto window = windowManager->createWindow(false);
+                window->setVisible(true);
+
+                auto* windowsWindow = window->as<IWindowsWindow*>();
+
+                HWND hwnd = windowsWindow->getWindowHandle();
+
+                auto* const coreGraphics = getServiceProvider().find<ICoreGraphics>();
+                m_task = coreGraphics->createRenderWindow(hwnd);
+
+                m_windows.emplace_back(std::move(window));
+            }
+            else
+            {
+                NAU_LOG_WARNING("No ICoreWindowManager service found");
+            }
+        }
+    }
+
+    void WindowMaker::drawLightSection(SettingsPanel& panel)
+    {
+        auto envs = this->getParentObject().getDirectComponents<scene::EnvironmentComponent>();
+        auto lights = this->getParentObject().getDirectComponents<scene::DirectionalLightComponent>();
+        if (lights.empty())
+        {
+            if (panel.item("Directional light", "light sun shadows csm"))
+            {
+                ImGui::TextDisabled("No directional light in this scene");
+            }
+            return;
+        }
+
+        const char* light = "directional light sun";
+        if (panel.item("Intensity", light)) ImGui::SliderFloat("Intensity", &m_light.intensity, 0, 10);
+        if (panel.item("Direction", light)) ImGui::SliderFloat3("Direction", m_light.direction, -1, 1);
+        if (panel.item("PowWeigth", "csm cascades shadows")) ImGui::SliderFloat("PowWeigth", &m_light.powWeight, 0.0f, 1.0f);
+        if (panel.item("CascadesCount", "csm cascades shadows")) ImGui::SliderInt("CascadesCount", &m_light.cascadesCount, 0, 4);
+        if (panel.item("CSM Size", "csm cascades shadows shadow map")) ImGui::SliderInt("CSM Size", &m_light.csmSize, 256, 2048);
+        if (panel.item("HasShadows", "csm cascades shadows")) ImGui::Checkbox("HasShadows", &m_light.hasShadows);
+
+        if (!envs.empty())
+        {
+            if (panel.item("envIntensity", "environment ibl cubemap")) ImGui::SliderFloat("envIntensity", &m_light.envIntensity, 0.0f, 1.0f);
+            if (panel.item("Update Texture", "environment ibl cubemap panorama"))
+            {
+                if (ImGui::Button("Update Texture"))
+                {
+                    auto* env = envs[0]->as<scene::EnvironmentComponent*>();
+                    TextureAssetRef panoramaTex = TextureAssetRef("file:/content/textures/environment/default_cubemap_4k.hdr");
+                    env->setTextureAsset(panoramaTex);
+                }
+            }
+        }
+
+        if (panel.item("LightColor", light)) ImGui::ColorPicker3("LightColor", m_light.color);
+    }
+
+    void WindowMaker::applyDirectionalLight()
+    {
+        auto envs = this->getParentObject().getDirectComponents<scene::EnvironmentComponent>();
+        auto lights = this->getParentObject().getDirectComponents<scene::DirectionalLightComponent>();
+        if (lights.empty())
+        {
+            return;
+        }
+
+        scene::DirectionalLightComponent* lightComponent = lights[0]->as<scene::DirectionalLightComponent*>();
+        lightComponent->setIntensity(m_light.intensity);
+
+        auto vDirection = math::Vector3(m_light.direction[0], m_light.direction[1], m_light.direction[2]);
+        if (!vDirection.similar(math::Vector3(0, 0, 0)))
+        {
+            using namespace nau::math;
+            Matrix4 mat = Matrix4::lookAtRH(Point3(), Point3(normalize(-vDirection)), Vector3(0.0f, 1.0f, 0.0f));
+            Quat rot = Quat(mat.getUpper3x3());
+            lightComponent->setRotation(rot);
+        }
+
+        lightComponent->setCsmPowWeight(m_light.powWeight);
+        lightComponent->setShadowCascadeCount(m_light.cascadesCount);
+        lightComponent->setShadowMapSize(m_light.csmSize);
+        lightComponent->setCastShadows(m_light.hasShadows);
+        if (!envs.empty())
+        {
+            envs[0]->as<scene::EnvironmentComponent*>()->setIntensity(m_light.envIntensity);
+        }
+        lightComponent->setColor({m_light.color[0], m_light.color[1], m_light.color[2]});
+    }
+
     void WindowMaker::updateComponent(float dt)
     {
         if (m_task)
@@ -240,90 +348,13 @@ namespace nau::sample
             }
         }
 
-        ImGui::Begin("Demo");
-        ImGui::Text("Window sys");
-        if (ImGui::Button("New window"))
+        if (!m_sectionsRegistered)
         {
-            auto* const windowManager = getServiceProvider().find<ICoreWindowManager>();
-            if (windowManager)
-            {
-                auto window = windowManager->createWindow(false);
-                window->setVisible(true);
-
-                auto* windowsWindow = window->as<IWindowsWindow*>();
-
-                HWND hwnd = windowsWindow->getWindowHandle();
-
-                auto* const coreGraphics = getServiceProvider().find<ICoreGraphics>();
-                m_task = coreGraphics->createRenderWindow(hwnd);
-
-                m_windows.emplace_back(std::move(window));
-            }
-            else
-            {
-                NAU_LOG_WARNING("No ICoreWindowManager service found");
-            }
+            m_sectionsRegistered = true;
+            SettingsPanel::addSection(this, "Windows", 80, [this](SettingsPanel& panel) { drawWindowsSection(panel); });
+            SettingsPanel::addSection(this, "Directional light", 90, [this](SettingsPanel& panel) { drawLightSection(panel); });
         }
-        ImGui::End();
 
-        auto envs = this->getParentObject().getDirectComponents<scene::EnvironmentComponent>();
-        auto lights = this->getParentObject().getDirectComponents<scene::DirectionalLightComponent>();
-        if (!lights.empty())
-        {
-            scene::DirectionalLightComponent* lightComponent = lights[0]->as<scene::DirectionalLightComponent*>();
-            ImGui::Begin("DirectionalLightControl");
-
-            static float intensity = 1;
-            ImGui::SliderFloat("Intensity", &intensity, 0, 10);
-            lightComponent->setIntensity(intensity);
-
-            static float direction[3]= {0.5f, -0.5f, 0.0f};
-            ImGui::SliderFloat3("Direction", direction, -1, 1);
-            auto vDirection = math::Vector3(direction[0], direction[1], direction[2]);
-            if (!vDirection.similar(math::Vector3(0, 0, 0)))
-            {
-                using namespace nau::math;
-                Matrix4 mat = Matrix4::lookAtRH(Point3(), Point3(normalize(-vDirection)), Vector3(0.0f, 1.0f, 0.0f));
-                Quat rot = Quat(mat.getUpper3x3());
-                lightComponent->setRotation(rot);
-            }
-
-            static float powWeigth = 0.985f;
-            ImGui::SliderFloat("PowWeigth", &powWeigth, 0.0f, 1.0f);
-            lightComponent->setCsmPowWeight(powWeigth);
-
-            static int32_t cascadesCount = 4;
-            ImGui::SliderInt("CascadesCount", &cascadesCount, 0, 4);
-            lightComponent->setShadowCascadeCount(cascadesCount);
-
-            static int32_t csmSize = 256;
-            ImGui::SliderInt("CSM Size", &csmSize, 256, 2048);
-            lightComponent->setShadowMapSize(csmSize);
-
-            static bool hasShadows = false;
-            ImGui::Checkbox("HasShadows", &hasShadows);
-            lightComponent->setCastShadows(hasShadows);
-
-            if (!envs.empty())
-            {
-                auto* env = envs[0]->as<scene::EnvironmentComponent*>();
-
-                static float envIntensity = 1.0f;
-                ImGui::SliderFloat("envIntensity", &envIntensity, 0.0f, 1.0f);
-                env->setIntensity(envIntensity);
-
-                if (ImGui::Button("Update Texture"))
-                {
-                    TextureAssetRef panoramaTex = TextureAssetRef("file:/content/textures/environment/default_cubemap_4k.hdr");
-                    env->setTextureAsset(panoramaTex);
-                }
-            }
-
-            static float color[3] = {1,1,1};
-            ImGui::ColorPicker3("LightColor", color);
-            lightComponent->setColor({color[0], color[1], color[2]});
-
-            ImGui::End();
-        }
+        applyDirectionalLight();
     }
 }  // namespace nau::sample
