@@ -277,7 +277,7 @@ This code will not compile:
 
     decltype(f) f1 = std::move(f); // error: call to implicitly-deleted copy constructor 
 ```
-Instead [nau::Functor<>](https://github.com/NauEngine/NauPrototype/blob/dev/engine/core/kernel/include/nau/utils/functor.h) considered to be used (see usage [samples](https://github.com/NauEngine/NauPrototype/blob/dev/engine/core/kernel/tests/test_runtime/test_functor.cpp)).
+Instead [nau::Functor<>](https://github.com/NauEngine/NauPrototype/blob/dev/engine/core/kernel/include/nau/utils/functor.h) considered to be used (see usage [samples](https://github.com/NauEngine/NauEnginePublic/blob/main/engine/core/kernel/tests/test_runtime/test_functor.cpp)).
 
 
 
